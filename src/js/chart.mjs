@@ -5,10 +5,11 @@ import { onThemeChange } from './theme.mjs';
 
 const MARGIN = { top: 16, right: 20, bottom: 52, left: 52 };
 const HIT_RADIUS = 14;
+const TOUCH_RADIUS = 24; // a fingertip is less exact than a pointer
 const HOUR_SPACING = 18; // px
 const SLANT_EXTRA = 16; // px of extra bottom margin for slanted labels
 
-export function createChart(container, { onSelect }) {
+export function createChart(container, { onSelect, card }) {
   const canvas = el('canvas');
   canvas.tabIndex = 0;
   canvas.setAttribute('role', 'img');
@@ -138,6 +139,8 @@ export function createChart(container, { onSelect }) {
   }
 
   function showTooltip(p) {
+    // The open card already says it.
+    if (pinned?.id === p.q.id) return (tooltip.hidden = true);
     tooltip.replaceChildren(
       el('strong', null, `M ${magText(p.q.mag)}`),
       el('div', null, p.q.place),
@@ -162,12 +165,46 @@ export function createChart(container, { onSelect }) {
     canvas.style.cursor = p ? 'pointer' : 'default';
   }
 
+  const phone = window.matchMedia('(max-width: 760px), (max-height: 500px) and (pointer: coarse)');
+  let pinned = null; // the open earthquake card, and which quake it is for
+
+  function unpin() {
+    pinned?.box.remove();
+    pinned = null;
+  }
+
+  /** Opens the card for a quake where it can be read: on a phone, away from the finger. */
+  function pin(p) {
+    unpin();
+    tooltip.hidden = true;
+    const box = el('div', 'pinned-card chart-card');
+    const close = el('button', 'close-card', '×');
+    close.type = 'button';
+    close.setAttribute('aria-label', 'Close');
+    close.addEventListener('click', unpin);
+    box.append(card(p.q), close);
+    container.append(box);
+    pinned = { box, id: p.q.id };
+    const area = container.getBoundingClientRect();
+    if (phone.matches) {
+      // The half of the screen opposite the tap: above or below upright, left or right sideways.
+      const tall = window.innerHeight >= window.innerWidth;
+      if (tall) box.classList.add(area.top + p.y > window.innerHeight / 2 ? 'at-top' : 'at-bottom');
+      else box.classList.add(area.left + p.x > window.innerWidth / 2 ? 'at-left' : 'at-right');
+      return;
+    }
+    const left = p.x + 16 + box.offsetWidth > area.width ? p.x - 16 - box.offsetWidth : p.x + 16;
+    box.style.left = `${Math.max(8, left)}px`;
+    box.style.top = `${Math.max(8, Math.min(p.y - box.offsetHeight / 2, area.height - box.offsetHeight - 8))}px`;
+  }
+  document.addEventListener('keydown', (e) => e.key === 'Escape' && unpin());
+
   function nearest(event) {
     const box = canvas.getBoundingClientRect();
     const mx = event.clientX - box.left;
     const my = event.clientY - box.top;
     let best = null;
-    let bestDistance = HIT_RADIUS ** 2;
+    let bestDistance = (event.pointerType === 'touch' ? TOUCH_RADIUS : HIT_RADIUS) ** 2;
     for (const p of points) {
       const d = (p.x - mx) ** 2 + (p.y - my) ** 2;
       if (d <= bestDistance) [best, bestDistance] = [p, d];
@@ -175,11 +212,17 @@ export function createChart(container, { onSelect }) {
     return best;
   }
 
-  canvas.addEventListener('pointermove', (e) => hover(nearest(e)));
-  canvas.addEventListener('pointerleave', () => hover(null));
+  // Fingers have no hover: a tap opens the card, which stays until closed.
+  let touched = false;
+  canvas.addEventListener('pointerdown', (e) => (touched = e.pointerType === 'touch'));
+  canvas.addEventListener('pointermove', (e) => e.pointerType !== 'touch' && hover(nearest(e)));
+  canvas.addEventListener('pointerleave', (e) => e.pointerType !== 'touch' && hover(null));
   canvas.addEventListener('click', (e) => {
-    const p = nearest(e);
-    if (p) onSelect(p.q.id, 'chart');
+    // Some browsers do not say on the click itself whether it was a finger.
+    const p = nearest({ clientX: e.clientX, clientY: e.clientY, pointerType: touched ? 'touch' : 'mouse' });
+    if (!p) return unpin();
+    onSelect(p.q.id, 'chart');
+    pin(p);
   });
   canvas.addEventListener('keydown', (e) => {
     const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
@@ -191,6 +234,8 @@ export function createChart(container, { onSelect }) {
       hover(points[next]);
     } else if (e.key === 'Enter' && hovered) {
       onSelect(hovered, 'chart');
+      const p = points.find((point) => point.q.id === hovered);
+      if (p) pin(p);
     }
   });
   canvas.addEventListener('blur', () => hover(null));
@@ -204,6 +249,8 @@ export function createChart(container, { onSelect }) {
       range = window_;
       hovered = null;
       tooltip.hidden = true;
+      // A refresh leaves the card open while its quake is still shown.
+      if (pinned && !quakes.some((q) => q.id === pinned.id)) unpin();
       draw();
     },
     select(id) {

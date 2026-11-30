@@ -4,11 +4,18 @@ import { el, fullTime, shortTime, anySignal } from './format.mjs';
 import { loadActivity, activityText } from './activity.mjs';
 import { distanceText } from './plain.mjs';
 
-export function createActivityCard({ card, onShow, onResize }) {
+/** How far a sideways swipe must travel to remove the banner. */
+const SWIPE_PIXELS = 80;
+
+export function createActivityCard({ card, onShow, onResize, onDismiss }) {
   const phone = window.matchMedia('(max-width: 760px), (max-height: 500px) and (pointer: coarse)');
   const KEY = 'quakeDeck.summaryCollapsed';
   let request = null;
   let shownFor = null; // the place on screen, so a refresh keeps the banner open or closed
+  let showing = null; // what the banner says: the place and its main quake
+  let dismissed = null; // what was swiped away, so a background refresh does not bring it back
+  let swipe = null; // a finger moving across the banner
+  let swiped = false; // so the tap that ends a swipe does not open the banner
 
   /** Closed on a phone; on a computer, open unless it was last collapsed. */
   function startsOpen() {
@@ -46,8 +53,57 @@ export function createActivityCard({ card, onShow, onResize }) {
   phone.addEventListener('change', () => setOpen(startsOpen()));
   // Tapping the collapsed headline opens it too.
   card.addEventListener('click', (event) => {
-    if (!card.classList.contains('open') && !event.target.closest('button, a')) choose(true);
+    if (!swiped && !card.classList.contains('open') && !event.target.closest('button, a')) choose(true);
   });
+
+  // On a phone, swiping the closed banner left or right removes it.
+  const settle = () => {
+    card.style.transition = 'transform 0.18s, opacity 0.18s';
+    card.style.transform = card.style.opacity = '';
+  };
+  card.addEventListener('pointerdown', (event) => {
+    swiped = false;
+    if (!phone.matches || !event.isPrimary || card.classList.contains('open')) return;
+    swipe = { id: event.pointerId, x: event.clientX, y: event.clientY, dx: 0 };
+  });
+  card.addEventListener('pointermove', (event) => {
+    if (swipe?.id !== event.pointerId) return;
+    const dx = event.clientX - swipe.x;
+    if (!swiped) {
+      if (Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(event.clientY - swipe.y)) return;
+      swiped = true;
+      try {
+        card.setPointerCapture(event.pointerId);
+      } catch {
+        // The swipe still works while the finger stays on the banner.
+      }
+    }
+    swipe.dx = dx;
+    card.style.transition = 'none';
+    card.style.transform = `translateX(${dx}px)`;
+    card.style.opacity = String(Math.max(0.2, 1 - Math.abs(dx) / (card.offsetWidth || 1)));
+  });
+  const release = (event) => {
+    if (swipe?.id !== event.pointerId) return;
+    const { dx } = swipe;
+    swipe = null;
+    if (event.type === 'pointercancel' || Math.abs(dx) < SWIPE_PIXELS) return settle();
+    const leaving = showing;
+    card.style.transition = 'transform 0.18s, opacity 0.18s';
+    card.style.transform = `translateX(${Math.sign(dx) * 110}%)`;
+    card.style.opacity = '0';
+    setTimeout(() => {
+      // A new place may have arrived while it was sliding away.
+      if (showing !== leaving) return;
+      dismissed = leaving;
+      card.hidden = true;
+      card.style.transition = card.style.transform = card.style.opacity = '';
+      onResize();
+      onDismiss();
+    }, 190);
+  };
+  card.addEventListener('pointerup', release);
+  card.addEventListener('pointercancel', release);
   // The phone sheet closes when the user turns to something else.
   document.addEventListener('pointerdown', (event) => {
     if (phone.matches && card.classList.contains('open') && !card.contains(event.target)) setOpen(false);
@@ -111,14 +167,21 @@ export function createActivityCard({ card, onShow, onResize }) {
     }
     const open = card.classList.contains('open');
     card.replaceChildren(...parts);
-    card.hidden = false;
+    // A new main quake is news, even where the earlier banner was removed.
+    showing = `${area.lat},${area.lon},${area.radiusKm},${summary.main?.id ?? ''}`;
+    card.style.transition = card.style.transform = card.style.opacity = '';
+    card.hidden = showing === dismissed;
     setOpen(open);
   }
 
   return {
     clear,
-    /** area is a searched place with lat and lon; anything else hides the banner. */
-    async show(area, unit) {
+    /**
+     * area is a searched place with lat and lon; anything else hides the banner.
+     * asked is true for a search the user started, which brings back a removed banner.
+     */
+    async show(area, unit, asked = false) {
+      if (asked) dismissed = null;
       if (!area || area.features) return clear();
       const key = `${area.lat},${area.lon},${area.radiusKm}`;
       // Never leave another place's summary up while this one loads.

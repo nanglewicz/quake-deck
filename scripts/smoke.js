@@ -213,7 +213,21 @@ app.whenReady().then(async () => {
     await click('#stop');
     await sleep(500);
     expect((await picture()) === still, 'stop restores the depth view');
+    // The Underground View button turns the view off again, and quake dots take clicks afterwards.
+    const dots = () => run(`({ hidden: document.getElementById('section').hidden, pressed: document.getElementById('depth-view').getAttribute('aria-pressed'),
+      clicks: getComputedStyle(document.querySelector('#map .leaflet-overlay-pane canvas')).pointerEvents })`);
+    const closed = (state) => state.hidden && state.pressed === 'false' && state.clicks !== 'none';
+    await click('#depth-view');
+    await sleep(500);
+    expect(closed(await dots()), 'the Underground View button closes the view');
+    // Waiting for a pick, then pressing it again, also restores the dots.
+    await click('#depth-view');
+    await click('#depth-view');
+    expect(closed(await dots()), 'cancelling a pick restores the dots');
+    await click('#depth-view');
+    await pick('San Andreas (Parkfield)');
     await click('#section-close');
+    expect(closed(await dots()), 'Close restores the dots');
     await pick('Mount Diablo Thrust');
     await snap('17-across-dipping');
     await click('#section-close');

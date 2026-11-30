@@ -32,7 +32,13 @@ const map = createMap($('map'), {
     from: state.area && (state.area.features ? `the ${state.area.label}` : state.area.label),
   }),
 });
-const chart = createChart($('chart'), { onSelect: select });
+const chart = createChart($('chart'), {
+  onSelect: select,
+  card: (quake) => quakeCard(quake, {
+    unit: state.unit,
+    from: state.area && (state.area.features ? `the ${state.area.label}` : state.area.label),
+  }),
+});
 const player = createPlayer({
   map, playButton: $('play'), stopButton: $('stop'), slider: $('scrub'), speed: $('speed'), readout: $('rate'),
   onFrame: (frame) => section?.setReplay(frame),
@@ -58,6 +64,7 @@ var section = createSection({
 const activity = createActivityCard({
   card: $('activity'),
   onShow: showQuake,
+  onDismiss: () => setStatus('Banner removed. Search again to bring it back.'),
   onResize: () => map.resize(),
 });
 
@@ -284,11 +291,11 @@ async function search({ background = false } = {}) {
     Object.assign(state, { quakes, windows, area, unit: filters.postal.unit, query: filters, loadedAt: Date.now() });
     if (!quakes.some((q) => q.id === state.selected)) state.selected = null;
     map.setArea(area);
-    activity.show(area, filters.postal.unit);
+    activity.show(area, filters.postal.unit, !background);
     render();
     if (!background) {
       // A hidden map has no size, so framing waits until it is shown.
-      state.needsFrame = state.view !== 'map';
+      state.needsFrame = state.view !== 'map' || !$('map').clientWidth;
       if (!state.needsFrame) map.frame(area);
     }
     const parts = [`Updated ${new Date().toLocaleTimeString()}`];
@@ -536,13 +543,24 @@ for (const [button, name] of [['show-filters', 'show-filters'], ['show-list', 's
     const on = document.body.classList.toggle(name);
     $(button).setAttribute('aria-pressed', String(on));
     map.resize();
+    frameWhenShown();
   });
 }
 function closePanel(name) {
   document.body.classList.remove(name);
   $(name).setAttribute('aria-pressed', 'false');
+  frameWhenShown();
 }
 $('filters').addEventListener('submit', () => closePanel('show-filters'));
+$('filters-hide').addEventListener('click', () => closePanel('show-filters'));
+
+/** Frames a search that finished while the map was covered. */
+function frameWhenShown() {
+  if (!state.needsFrame || state.view !== 'map' || !$('map').clientWidth) return;
+  map.resize();
+  map.frame(state.area);
+  state.needsFrame = false;
+}
 
 createResizer({
   handle: $('section-resize'), panel: $('section'), above: document.querySelector('.stage'), column: document.querySelector('.viewer'),

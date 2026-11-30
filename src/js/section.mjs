@@ -108,10 +108,12 @@ export function createSection({ map, elements, setStatus, unit, card }) {
   const isHidden = (feature) => hidden.has(feature);
   let focused = null; // another fault being read about in the simple view, highlighted in the picture
 
+  const syncButton = () => pickButton.setAttribute('aria-pressed', String(picking || Boolean(selected)));
+
   function setPicking(on) {
     picking = on;
     leaflet.getContainer().classList.toggle('picking', on);
-    pickButton.setAttribute('aria-pressed', String(on));
+    syncButton();
     hint.hidden = !on;
     hint.textContent = 'Click the part of a fault you want to look beneath';
     if (on) leaflet.closePopup();
@@ -789,22 +791,29 @@ export function createSection({ map, elements, setStatus, unit, card }) {
     if (e.key === 'Escape' && picking) setPicking(false);
   });
   pickButton.addEventListener('click', () => {
+    // While the view is open or waiting for a pick, the button turns it off.
+    if (picking || selected) return close();
     // Picking needs the faults on screen.
-    if (!picking && !faultsToggle.checked) faultsToggle.click();
-    setPicking(!picking);
+    if (!faultsToggle.checked) faultsToggle.click();
+    setPicking(true);
   });
-  closeButton.addEventListener('click', () => {
+  // Without fault lines there is nothing to pick, so dots become clickable again.
+  faultsToggle.addEventListener('change', () => !faultsToggle.checked && picking && setPicking(false));
+  /** Closes the view and stops waiting for a pick, which would leave quake dots unclickable. */
+  function close() {
     request?.abort();
     clearTimeout(widen);
     pin();
     selected = view = null;
+    setPicking(false);
     shapes.clearLayers();
     handles.clearLayers();
     endHandles = [];
     map.dimFaults(false);
     panel.hidden = true;
     map.resize();
-  });
+  }
+  closeButton.addEventListener('click', close);
   views.addEventListener('click', (event) => {
     const button = event.target.closest('button');
     if (!button) return;
