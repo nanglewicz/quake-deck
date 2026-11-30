@@ -99,6 +99,16 @@ export function findMajorFault(id) {
   return MAJOR_FAULTS.flatMap((group) => group.faults).find((f) => f.id === id) ?? null;
 }
 
+/** Gives unnamed segments of a major fault system that system's name. */
+export function nameSegments(features) {
+  const systems = MAJOR_FAULTS.flatMap((group) => group.faults);
+  for (const feature of features) {
+    if (feature.properties.name) continue;
+    const system = systems.find((entry) => entry.match(feature));
+    if (system) feature.properties.name = system.name;
+  }
+}
+
 /**
  * The rectangle to request from USGS: the traces plus a margin. Longitudes stay continuous
  * around a reference point, so systems crossing the date line give one box.

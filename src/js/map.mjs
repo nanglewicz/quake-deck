@@ -2,6 +2,7 @@
 import { depthClass, quakeRadius as radiusFor } from './core.mjs';
 import { cssVar, depthColors, dataUrl } from './format.mjs';
 import { quakeCard } from './quake-card.mjs';
+import { nameSegments } from './major-faults.mjs';
 import { isDark, onThemeChange } from './theme.mjs';
 
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas';
@@ -45,12 +46,29 @@ export function createMap(container, { onSelect, context }) {
     weight: isSelected ? 3 : 1.5,
   });
 
+  /** Style changes on top of the normal dot, used to hide markers during a paused replay. */
+  let look = {};
+  /** Puts the chosen markers in the layer, in their drawing order. */
+  function showMarkers(wanted, changes = {}) {
+    look = changes;
+    quakeLayer.clearLayers();
+    for (const { marker, quake } of markers.values()) {
+      if (!wanted(quake)) continue;
+      marker.setStyle({ ...style(quake, quake.id === selected), ...look });
+      quakeLayer.addLayer(marker);
+    }
+  }
+
   /** The fault dataset, read once and shared by the overlay and the slice view. */
   function faultData() {
     faultRequest ??= fetch(dataUrl('faults.geojson'))
       .then((res) => {
         if (!res.ok) throw new Error('Fault data is missing. Run "npm run faults" once, then restart.');
         return res.json();
+      })
+      .then((collection) => {
+        nameSegments(collection.features);
+        return collection;
       })
       .catch((err) => {
         faultRequest = null;
@@ -100,7 +118,7 @@ export function createMap(container, { onSelect, context }) {
   onThemeChange(() => {
     setBasemap();
     faultLayer?.setStyle({ color: cssVar('--fault') });
-    for (const [id, { marker, quake }] of markers) marker.setStyle(style(quake, id === selected));
+    for (const [id, { marker, quake }] of markers) marker.setStyle({ ...style(quake, id === selected), ...look });
   });
 
   /** Traces as map coordinates, continuous across the date line. */
@@ -123,10 +141,23 @@ export function createMap(container, { onSelect, context }) {
     radiusFor,
     project: (quake) => map.latLngToContainerPoint([quake.lat, quake.lon]),
     onMove: (callback) => map.on('move zoom viewreset resize', callback),
+    /** Called when an earthquake card opens or closes, once it is in place. */
+    onCard: (callback) => map.on('popupopen popupclose', () => requestAnimationFrame(callback)),
     setReplay(on) {
-      if (!on) return quakeLayer.addTo(map);
       map.closePopup();
-      quakeLayer.remove();
+      if (on) return quakeLayer.remove();
+      showMarkers(() => true);
+      quakeLayer.addTo(map);
+    },
+    /**
+     * A paused replay: the replay picture stays, with invisible markers over the quakes in it,
+     * so they can be tapped. null goes back to playing, where nothing can be tapped.
+     */
+    setPaused(shown) {
+      map.closePopup();
+      if (!shown) return quakeLayer.remove();
+      showMarkers((quake) => shown.has(quake.id), { opacity: 0, fillOpacity: 0 });
+      quakeLayer.addTo(map);
     },
     setQuakes(quakes) {
       const popupWasOpen = markers.get(selected)?.marker.isPopupOpen();
@@ -145,11 +176,11 @@ export function createMap(container, { onSelect, context }) {
     },
     select(id, { focus = false } = {}) {
       const previous = markers.get(selected);
-      if (previous) previous.marker.setStyle(style(previous.quake, false));
+      if (previous) previous.marker.setStyle({ ...style(previous.quake, false), ...look });
       selected = id;
       const next = markers.get(id);
       if (!next) return map.closePopup();
-      next.marker.setStyle(style(next.quake, true)).setRadius(radiusFor(next.quake.mag));
+      next.marker.setStyle({ ...style(next.quake, true), ...look }).setRadius(radiusFor(next.quake.mag));
       next.marker.bringToFront();
       if (focus) {
         // Without animation, so the card can then move the map to fit itself.

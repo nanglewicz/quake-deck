@@ -39,6 +39,15 @@ export function createActivityCard({ card, onShow, onResize, onDismiss }) {
     onResize();
   }
 
+  /** Takes the banner away until the next search, or until the place has a new main quake. */
+  function remove() {
+    dismissed = showing;
+    card.hidden = true;
+    card.style.transition = card.style.transform = card.style.opacity = '';
+    onResize();
+    onDismiss();
+  }
+
   /** A choice made by the user, which a computer remembers. */
   function choose(open) {
     setOpen(open);
@@ -94,12 +103,7 @@ export function createActivityCard({ card, onShow, onResize, onDismiss }) {
     card.style.opacity = '0';
     setTimeout(() => {
       // A new place may have arrived while it was sliding away.
-      if (showing !== leaving) return;
-      dismissed = leaving;
-      card.hidden = true;
-      card.style.transition = card.style.transform = card.style.opacity = '';
-      onResize();
-      onDismiss();
+      if (showing === leaving) remove();
     }, 190);
   };
   card.addEventListener('pointerup', release);
@@ -137,6 +141,13 @@ export function createActivityCard({ card, onShow, onResize, onDismiss }) {
     const toggle = el('button', 'activity-toggle');
     toggle.type = 'button';
     toggle.addEventListener('click', () => choose(!card.classList.contains('open')));
+    // A computer has a button for what a phone does with a swipe.
+    const close = el('button', 'activity-close', '✕');
+    close.type = 'button';
+    close.title = 'Remove this banner';
+    close.setAttribute('aria-label', close.title);
+    close.addEventListener('click', remove);
+    parts.unshift(close);
     parts.push(text, toggle);
     if (forecast) {
       const box = el('div', 'forecast');

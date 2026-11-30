@@ -589,6 +589,37 @@ try {
   setListCollapsed(false);
 }
 
+/** Back to today's earthquakes worldwide, as the app first opens without a home. */
+function reset() {
+  // The saved home, distance unit, auto-refresh and dark mode are preferences, so they stay.
+  const unit = $('unit').value;
+  const auto = $('auto').checked;
+  $('filters').reset();
+  $('auto').checked = auto;
+  $('dark').checked = isDark();
+  $('unit').value = $('fault-unit').textContent = unit;
+  setPlace('us');
+  startPicked = false;
+  setDateHour('start', Date.now() - 864e5);
+  syncControls();
+  syncHome();
+  $('sort').value = 'time';
+  if ($('faults').checked) $('faults').click();
+  player.stop();
+  section.close();
+  chart.closeCard();
+  state.selected = state.shared = null;
+  // Otherwise reloading the page would open a shared quake again.
+  if (location.search) history.replaceState(null, '', location.pathname);
+  for (const name of ['show-filters', 'show-list', 'show-details']) closePanel(name);
+  $('list').scrollTop = 0;
+  if (state.view !== 'map') setView('map');
+  map.resize();
+  map.frame(null);
+  search();
+}
+$('reset-view').addEventListener('click', reset);
+
 /** Used by the automated checks. */
 export const testHooks = {
   /** Where a map position is on screen right now. */

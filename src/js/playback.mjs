@@ -79,6 +79,12 @@ export function createPlayer({ map, playButton, stopButton, slider, speed, reado
       ctx.fillText(`M ${magText(quake.mag)}`, point.x, point.y - radius - 4);
     }
     ctx.globalAlpha = 1;
+    // An open card stays on top: leave its area of the picture empty.
+    const origin = map.container.getBoundingClientRect();
+    for (const part of map.container.querySelectorAll('.leaflet-popup-content-wrapper, .leaflet-popup-tip')) {
+      const box = part.getBoundingClientRect();
+      ctx.clearRect(box.x - origin.x, box.y - origin.y, box.width, box.height);
+    }
 
     clock.replaceChildren(
       el('strong', null, clockFormat.format(now)),
@@ -104,6 +110,8 @@ export function createPlayer({ map, playButton, stopButton, slider, speed, reado
     frame = now < range.end ? requestAnimationFrame(tick) : null;
     draw();
     sync();
+    // Reaching the end is a pause too.
+    if (frame === null) offerTaps();
   }
 
   function activate() {
@@ -122,10 +130,16 @@ export function createPlayer({ map, playButton, stopButton, slider, speed, reado
     sync();
   }
 
+  /** Lets the quakes in the paused picture be tapped. */
+  function offerTaps() {
+    if (active) map.setPaused(new Set(quakes.slice(0, countUpTo(times, now)).map((q) => q.id)));
+  }
+
   function play() {
     if (!activate()) return;
     if (now >= range.end) now = range.start;
     last = null;
+    map.setPaused(null);
     frame = requestAnimationFrame(tick);
     sync();
   }
@@ -142,7 +156,11 @@ export function createPlayer({ map, playButton, stopButton, slider, speed, reado
     sync();
   }
 
-  playButton.addEventListener('click', () => (frame === null ? play() : pause()));
+  playButton.addEventListener('click', () => {
+    if (frame === null) return play();
+    pause();
+    offerTaps();
+  });
   stopButton.addEventListener('click', stop);
   slider.addEventListener('input', () => {
     // Read the position first: activating and pausing both redraw the slider.
@@ -153,11 +171,14 @@ export function createPlayer({ map, playButton, stopButton, slider, speed, reado
     draw();
     sync();
   });
+  // Once the slider is let go.
+  slider.addEventListener('change', offerTaps);
   speed.addEventListener('change', () => {
     draw();
     sync();
   });
   map.onMove(draw);
+  map.onCard(draw);
   onThemeChange(draw);
 
   return {

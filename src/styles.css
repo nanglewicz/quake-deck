@@ -266,7 +266,7 @@ body.loading #map, body.loading #chart, body.loading #list { opacity: 0.6; }
 #map { container-type: size; }
 .popup { max-height: max(64px, calc(100cqh - 64px)); overflow-y: auto; overscroll-behavior: contain; }
 /* What is happening around the searched place: a banner across the top. */
-#activity { flex: none; margin: 10px 14px; padding: 14px 18px; display: grid; grid-template-columns: auto minmax(240px, 1fr) auto auto auto; grid-template-areas: "badge text forecast actions toggle" "note note note note note"; align-items: center; gap: 4px 24px; background: var(--surface); border: 1px solid var(--grid); border-radius: 14px; box-shadow: 0 2px 12px rgb(0 0 0 / 0.08); }
+#activity { flex: none; margin: 10px 14px; padding: 14px 18px; display: grid; grid-template-columns: auto auto minmax(240px, 1fr) auto auto auto; grid-template-areas: "close badge text forecast actions toggle" "note note note note note note"; align-items: center; gap: 4px 24px; background: var(--surface); border: 1px solid var(--grid); border-radius: 14px; box-shadow: 0 2px 12px rgb(0 0 0 / 0.08); }
 #activity[hidden] { display: none; }
 #activity p { margin: 0; }
 .activity-badge { grid-area: badge; width: 88px; height: 88px; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 50%; background: var(--selected); border: 2px solid var(--accent); }
@@ -288,17 +288,20 @@ body.loading #map, body.loading #chart, body.loading #list { opacity: 0.6; }
 #activity .activity-toggle { grid-area: toggle; align-self: start; width: 34px; height: 34px; padding: 0; border-radius: 50%; font-size: 15px; line-height: 1; }
 /* Narrower windows put the forecast on its own row. */
 @media (max-width: 1180px) {
-  #activity { grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "badge text actions toggle" "forecast forecast forecast forecast" "note note note note"; }
+  #activity { grid-template-columns: auto auto minmax(0, 1fr) auto auto; grid-template-areas: "close badge text actions toggle" "forecast forecast forecast forecast forecast" "note note note note note"; }
   .forecast { margin-top: 8px; }
 }
 /* Collapsed: the badge and headline in one slim row. */
-#activity:not(.open) { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "badge text toggle"; gap: 0 12px; margin: 8px 14px; padding: 6px 12px; cursor: pointer; }
+#activity:not(.open) { grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "close badge text toggle"; gap: 0 12px; margin: 8px 14px; padding: 6px 12px; cursor: pointer; }
 #activity:not(.open) :is(.activity-text p, .activity-tag, .forecast, .activity-note, .activity-actions) { display: none; }
 #activity:not(.open) .activity-badge { width: 40px; height: 40px; }
 #activity:not(.open) .activity-badge strong { font-size: 16px; }
 #activity:not(.open) .activity-badge span { display: none; }
 #activity:not(.open) .activity-text h2 { margin: 0; font-size: 15px; }
 #activity:not(.open) .activity-toggle { align-self: center; }
+#activity .activity-close { grid-area: close; align-self: start; width: 28px; height: 28px; margin-right: -10px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); font-size: 14px; line-height: 1; }
+#activity .activity-close:hover { background: var(--plane); color: var(--ink); }
+#activity:not(.open) .activity-close { align-self: center; margin-right: -4px; }
 /* The Underground View needs the height. */
 body:has(#section:not([hidden])) #activity { display: none; }
 .center-pin { background: var(--ink); border: 2px solid var(--surface); border-radius: 2px; transform: rotate(45deg); }
@@ -334,7 +337,7 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 4px 
 /* Phones, upright or sideways. */
 @media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
   /* The zoom buttons would cover the earthquake card. */
-  #map:has(.leaflet-popup) .leaflet-control-zoom { display: none; }
+  #map:has(.leaflet-popup) .leaflet-control-zoom, #map:has(.leaflet-popup) .replay-clock { display: none; }
 
   body { height: 100dvh; font-size: 14px; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
   /* 16px text stops iPhones zooming in when a field is tapped. */
@@ -370,10 +373,11 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 4px 
 
   /* Sideways swipes on the banner are ours; up and down still scroll. */
   #activity:not(.open) { touch-action: pan-y; }
+  #activity .activity-close { display: none; }
 
   main { position: relative; }
   /* On a phone: a slim headline in place, opening into a sheet from the bottom. */
-  #activity:not(.open) { margin: 6px 8px; padding: 6px 6px 6px 10px; gap: 0 10px; border-radius: 12px; }
+  #activity:not(.open) { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "badge text toggle"; margin: 6px 8px; padding: 6px 6px 6px 10px; gap: 0 10px; border-radius: 12px; }
   #activity:not(.open) .activity-text h2 { font-size: 14px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
   #activity .activity-toggle { width: 40px; height: 40px; min-height: 40px; border: 0; background: var(--plane); }
   #activity.open { position: fixed; z-index: 1500; left: 0; right: 0; bottom: 0; margin: 0 auto; max-width: 560px; max-height: 85dvh; overflow-y: auto; overscroll-behavior: contain; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "badge text toggle" "detail detail detail" "tag tag tag" "forecast forecast forecast" "note note note" "actions actions actions"; grid-template-rows: none; align-content: start; gap: 0 12px; border-radius: 20px 20px 0 0; border-bottom: 0; box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.35), 0 -6px 24px rgb(0 0 0 / 0.25); }
@@ -435,7 +439,10 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 4px 
   #playbar label select { font-size: 16px; max-width: 92px; }
   #play { min-width: 0; }
   #scrub { min-width: 60px; }
-  #stop, #rate { display: none; }
+  #rate, #stop:disabled { display: none; }
+  /* During a replay, a square button leaves it. */
+  #stop { flex: none; min-width: 44px; font-size: 0; }
+  #stop::before { content: "■"; font-size: 16px; }
   .replay-clock { padding: 4px 8px; }
   .replay-clock strong { font-size: 13px; }
 

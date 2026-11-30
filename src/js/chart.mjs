@@ -253,6 +253,8 @@ export function createChart(container, { onSelect, card }) {
       if (pinned && !quakes.some((q) => q.id === pinned.id)) unpin();
       draw();
     },
+    /** Closes the open earthquake card, if any. */
+    closeCard: () => unpin(),
     select(id) {
       selected = id;
       draw();

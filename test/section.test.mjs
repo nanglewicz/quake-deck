@@ -5,7 +5,7 @@ import {
   offsetAtDepth, faultDetails, nearestFault, plateMotion, shortFaultName, slipSense,
 } from '../src/js/section-core.mjs';
 import { movementMeanings, plainMovement, MOVEMENTS } from '../src/js/terms.mjs';
-import { MAJOR_FAULTS, findMajorFault, searchBox } from '../src/js/major-faults.mjs';
+import { MAJOR_FAULTS, findMajorFault, searchBox, nameSegments } from '../src/js/major-faults.mjs';
 import { buildQueryUrl } from '../src/js/core.mjs';
 import { projector, recenter, pivotOn, zoomAt, pan, orbit, between } from '../src/js/camera.mjs';
 import { existsSync, readFileSync } from 'node:fs';
@@ -210,4 +210,15 @@ test('zoom keeps the point under the pointer still, and pitch stays upright', ()
   assert.equal(orbit(cam, 0, -500).pitch, 0);
   assert.deepEqual([pan(cam, 5, 6).x, pan(cam, 5, 6).y], [125, -54]);
   near(between({ ...cam, yaw: 350 }, { ...cam, yaw: 10 }, 0.5).yaw, 0, 1e-9);
+});
+
+test('unnamed segments take their major fault system name', () => {
+  const segment = (properties) => ({ properties, geometry: { coordinates: [[-125, 44], [-125, 45]] } });
+  const cascadia = segment({ catalog_name: 'Bird 2003', slip_type: 'Subduction_Thrust' });
+  const named = segment({ name: 'Own name', catalog_name: 'Bird 2003', slip_type: 'Subduction_Thrust' });
+  const other = segment({ catalog_name: 'Other' });
+  nameSegments([cascadia, named, other]);
+  assert.equal(cascadia.properties.name, 'Cascadia Subduction Zone');
+  assert.equal(named.properties.name, 'Own name');
+  assert.equal(other.properties.name, undefined);
 });

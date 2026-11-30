@@ -844,6 +844,7 @@ export function createSection({ map, elements, setStatus, unit, card }) {
   });
 
   return {
+    close,
     refreshWording,
     setQuakes(next) {
       pin();
