@@ -1,0 +1,475 @@
+:root {
+  color-scheme: light;
+  --plane: #f4f4f4;
+  --surface: #ffffff;
+  --ink: #191919;
+  --muted: #666666;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --accent: #1b64be;
+  --selected: #e3effc;
+  --error: #b32d2e;
+  --fault: #d9531e;
+  --water: #cfe5f7;
+  --land: #ded5c4;
+  --land-2: #cbbd9f;
+  --land-edge: #8a7a5c;
+  --depth-0: #6aabf1;
+  --depth-1: #257de0;
+  --depth-2: #0f4a96;
+}
+:root[data-theme="dark"] {
+    color-scheme: dark;
+    --plane: #0b0b0b;
+    --surface: #191919;
+    --ink: #efefef;
+    --muted: #9c9c9c;
+    --grid: #303030;
+    --axis: #474747;
+    --accent: #338ced;
+    --selected: #1d3250;
+    --error: #eb6263;
+    --fault: #f47230;
+    --water: #17324a;
+    --land: #3d362a;
+    --land-2: #544834;
+    --land-edge: #a8946b;
+    --depth-0: #b6d5f8;
+    --depth-1: #6aabf1;
+    --depth-2: #257de0;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body {
+  display: flex;
+  flex-direction: column;
+  background: var(--plane);
+  color: var(--ink);
+  font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.muted { color: var(--muted); }
+
+input, select, button {
+  font: inherit;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--axis);
+  border-radius: 4px;
+  padding: 3px 6px;
+}
+input[type="checkbox"] { accent-color: var(--accent); margin: 0; }
+input[type="number"] { width: 72px; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+#filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 24px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--grid);
+}
+fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.switch { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.filter-title { font-weight: 600; margin-bottom: 4px; }
+.home-actions { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 8px; }
+.home-actions button { padding: 0 8px; font-size: 12px; font-weight: 400; }
+.home-actions [hidden] { display: none; }
+.fields.second { margin-top: 6px; }
+.fields { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+#custom { display: grid; grid-template-columns: repeat(4, auto); align-items: center; gap: 4px 6px; }
+#custom :disabled { opacity: 0.55; }
+.actions { display: flex; align-items: center; gap: 12px; margin-left: auto; align-self: flex-end; }
+button:disabled { cursor: default; opacity: 0.55; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; padding: 4px 18px; font-weight: 600; }
+
+main { flex: 1; display: flex; min-height: 0; }
+aside {
+  width: 360px;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border-right: 1px solid var(--grid);
+}
+aside header { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--grid); }
+aside header > div { flex: 1; min-width: 0; }
+aside.collapsed { width: 44px; }
+aside.collapsed header { justify-content: center; padding: 10px 4px; }
+aside.collapsed header > div, aside.collapsed #sort, aside.collapsed #list { display: none; }
+h1 { font-size: 16px; margin: 0; }
+#list { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
+.quake {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--grid);
+  border-radius: 0;
+  padding: 8px 14px;
+}
+.quake:hover { background: var(--plane); }
+.quake[aria-pressed="true"] { background: var(--selected); }
+.quake .mag { width: 34px; flex: none; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.quake .text { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.quake .place { overflow-wrap: anywhere; }
+.note { padding: 14px; color: var(--muted); }
+
+.dot { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; }
+.depth-0 { background: var(--depth-0); }
+.depth-1 { background: var(--depth-1); }
+.depth-2 { background: var(--depth-2); }
+
+.viewer { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.viewbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; padding: 6px 12px; background: var(--surface); border-bottom: 1px solid var(--grid); }
+[role="tablist"] { display: flex; }
+[role="tab"] { border-radius: 0; padding: 4px 16px; }
+[role="tab"]:first-child { border-radius: 4px 0 0 4px; }
+[role="tab"]:last-child { border-radius: 0 4px 4px 0; border-left: 0; }
+[role="tab"][aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.legend { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+#faults-control { margin-left: auto; }
+.fault-key { display: inline-block; width: 16px; height: 2px; background: var(--fault); }
+
+.stage { position: relative; flex: 1 1 0; min-height: 100px; }
+#playbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 6px 12px; background: var(--surface); border-top: 1px solid var(--grid); }
+#play { min-width: 88px; }
+#scrub { flex: 1; min-width: 160px; accent-color: var(--accent); }
+#rate { min-width: 104px; font-variant-numeric: tabular-nums; }
+.replay { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 500; pointer-events: none; }
+.replay-clock {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 600;
+  padding: 8px 12px;
+  background: var(--surface);
+  border: 1px solid var(--axis);
+  border-radius: 6px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.replay-clock strong { font-size: 16px; }
+
+#depth-view[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+#depth-view { margin-left: auto; }
+#depth-view + #faults-control { margin-left: 0; }
+#pick-hint {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 700;
+  padding: 6px 12px;
+  background: var(--ink);
+  color: var(--surface);
+  border-radius: 6px;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.leaflet-container.picking { cursor: crosshair; }
+/* Over a fault line, which can be clicked. */
+.leaflet-container.over-fault, .leaflet-container.picking.over-fault { cursor: pointer; }
+/* While picking, quake dots let clicks through to the fault under them. */
+.leaflet-container.picking .leaflet-overlay-pane canvas { pointer-events: none !important; }
+
+.segmented { display: flex; }
+.segmented button { border-radius: 0; }
+.segmented button:first-child { border-radius: 4px 0 0 4px; }
+.segmented button:last-child { border-radius: 0 4px 4px 0; border-left: 0; }
+.segmented button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+#section { flex: 0 1 62%; display: flex; flex-direction: column; min-height: 310px; background: var(--surface); }
+#section-resize { flex: none; display: grid; place-items: center; height: 11px; cursor: ns-resize; touch-action: none; border-top: 2px solid var(--axis); border-bottom: 1px solid var(--grid); }
+#section-resize::after { content: ''; width: 48px; height: 3px; border-radius: 2px; background: var(--axis); }
+#section-resize:hover, #section-resize.dragging { background: var(--selected); }
+#section-resize:hover::after, #section-resize.dragging::after { background: var(--accent); }
+#section header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; padding: 6px 12px; border-bottom: 1px solid var(--grid); }
+#section .heading { flex: 1 1 calc(100% - 90px); min-width: 0; }
+#section-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#section-close { order: 1; }
+#section header > :not(.heading):not(#section-close) { order: 2; }
+#section h2 { font-size: 14px; margin: 0; }
+/* The simple view leaves out the expert controls. */
+#section.simple [data-detail] { display: none; }
+#section.simple #section-note { white-space: normal; }
+.pinned-card { position: absolute; z-index: 5; width: min(270px, calc(100% - 16px)); max-height: calc(100% - 16px); overflow-y: auto; padding: 10px 28px 10px 12px; background: var(--surface); border: 1px solid var(--axis); border-radius: 8px; box-shadow: 0 4px 16px rgb(0 0 0 / 0.25); }
+.pinned-card .popup { max-height: none; }
+.pinned-card .close-card { position: absolute; top: 4px; right: 4px; border: 0; padding: 0 6px; font-size: 18px; }
+#section-cards .fact { font-size: 14px; }
+.fault-name { font-weight: 600; }
+.fault-where { display: block; margin-left: 15px; font-size: 12px; font-weight: 400; color: var(--muted); }
+#section.simple .fault-row > input { width: 16px; height: 16px; accent-color: var(--accent); }
+#section .body { flex: 1; display: flex; min-height: 0; }
+#section-plot { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+#section-plot canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+#section-plot canvas.dragging { cursor: grabbing; }
+.stack { position: absolute; inset: 0; }
+.meaning { line-height: 1.45; }
+dt.defined { text-decoration: underline dotted; cursor: help; }
+.glossary { display: block !important; }
+.glossary dt { color: var(--ink) !important; font-weight: 600; margin-top: 6px; }
+.zoom { position: absolute; left: 60px; top: 28px; display: flex; flex-direction: column; z-index: 2; }
+.zoom button { width: 30px; height: 30px; padding: 0; border-radius: 0; font-size: 18px; line-height: 1; }
+.zoom button:first-child { border-radius: 4px 4px 0 0; }
+.zoom button:last-child { border-radius: 0 0 4px 4px; font-size: 14px; }
+.zoom button + button { border-top: 0; }
+#section-cards { width: 270px; flex: none; overflow-y: auto; padding: 8px 12px; border-left: 1px solid var(--grid); overflow-wrap: anywhere; }
+#section-cards p { margin: 6px 0; }
+#section-cards .cards-title { margin: 0; font-size: 14px; }
+.fault-row { display: flex; align-items: flex-start; gap: 8px; }
+.fault-row > input { margin-top: 3px; flex: none; }
+.fault-row > .fault-card { flex: 1; min-width: 0; }
+.fault-all { margin: 6px 0 10px; font-weight: 600; }
+.fault-card { padding-bottom: 6px; margin-bottom: 6px; border-bottom: 1px solid var(--grid); }
+.fault-card summary { cursor: pointer; font-weight: 600; }
+.fault-card dl { display: grid; grid-template-columns: minmax(0, 45%) minmax(0, 1fr); gap: 2px 8px; margin: 6px 0 0; }
+.fault-card dt { color: var(--muted); }
+.fault-card dd { margin: 0; }
+.gap { border-left: 3px solid var(--fault); padding-left: 8px; }
+#map, #chart { position: absolute; inset: 0; transition: opacity 0.15s; }
+#chart { background: var(--surface); overflow: hidden; }
+#chart canvas { display: block; width: 100%; height: 100%; }
+body.loading #map, body.loading #chart, body.loading #list { opacity: 0.6; }
+.empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
+.tooltip {
+  position: absolute;
+  max-width: 260px;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--axis);
+  border-radius: 6px;
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.18);
+  pointer-events: none;
+}
+.tooltip strong, .popup strong { font-size: 15px; }
+
+.leaflet-container { background: var(--plane); font: inherit; }
+/* Hides hairline seams between tiles at fractional display scaling. */
+.leaflet-container img.leaflet-tile { mix-blend-mode: plus-lighter; }
+.leaflet-popup-content-wrapper,.leaflet-popup-tip { background: var(--surface); color: var(--ink); }
+.leaflet-container .popup a { color: var(--accent); display: inline-block; margin-top: 4px; }
+.popup p { margin: 6px 0 0; }
+.popup-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
+.share-link { width: 170px; }
+/* The earthquake card scrolls when the map is shorter than it is. */
+#map { container-type: size; }
+.popup { max-height: max(64px, calc(100cqh - 64px)); overflow-y: auto; overscroll-behavior: contain; }
+/* What is happening around the searched place: a banner across the top. */
+#activity { flex: none; margin: 10px 14px; padding: 14px 18px; display: grid; grid-template-columns: auto minmax(240px, 1fr) auto auto auto; grid-template-areas: "badge text forecast actions toggle" "note note note note note"; align-items: center; gap: 4px 24px; background: var(--surface); border: 1px solid var(--grid); border-radius: 14px; box-shadow: 0 2px 12px rgb(0 0 0 / 0.08); }
+#activity[hidden] { display: none; }
+#activity p { margin: 0; }
+.activity-badge { grid-area: badge; width: 88px; height: 88px; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 50%; background: var(--selected); border: 2px solid var(--accent); }
+.activity-badge strong { font-size: 26px; line-height: 1.1; }
+.activity-badge span { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+.activity-text { grid-area: text; min-width: 0; }
+.activity-text h2 { margin: 0 0 4px; font-size: 19px; line-height: 1.25; }
+.activity-tag { display: inline-block; margin-top: 8px; padding: 2px 10px; border-radius: 999px; background: var(--selected); font-size: 12px; font-weight: 600; }
+.forecast { grid-area: forecast; }
+.forecast > strong { display: block; margin-bottom: 6px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.forecast ul { display: flex; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.forecast li { min-width: 78px; padding: 6px 10px; text-align: center; background: var(--plane); border-radius: 10px; }
+.forecast li strong { display: block; font-size: 20px; line-height: 1.2; }
+.forecast li span { font-size: 11px; color: var(--muted); white-space: nowrap; }
+.activity-note { grid-area: note; margin-top: 6px !important; font-size: 11px; color: var(--muted); }
+.activity-actions { grid-area: actions; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.activity-actions a { color: var(--accent); font-size: 12px; }
+#activity .activity-actions button { padding: 8px 16px; border-radius: 999px; }
+#activity .activity-toggle { grid-area: toggle; align-self: start; width: 34px; height: 34px; padding: 0; border-radius: 50%; font-size: 15px; line-height: 1; }
+/* Narrower windows put the forecast on its own row. */
+@media (max-width: 1180px) {
+  #activity { grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "badge text actions toggle" "forecast forecast forecast forecast" "note note note note"; }
+  .forecast { margin-top: 8px; }
+}
+/* Collapsed: the badge and headline in one slim row. */
+#activity:not(.open) { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "badge text toggle"; gap: 0 12px; margin: 8px 14px; padding: 6px 12px; cursor: pointer; }
+#activity:not(.open) :is(.activity-text p, .activity-tag, .forecast, .activity-note, .activity-actions) { display: none; }
+#activity:not(.open) .activity-badge { width: 40px; height: 40px; }
+#activity:not(.open) .activity-badge strong { font-size: 16px; }
+#activity:not(.open) .activity-badge span { display: none; }
+#activity:not(.open) .activity-text h2 { margin: 0; font-size: 15px; }
+#activity:not(.open) .activity-toggle { align-self: center; }
+/* The Underground View needs the height. */
+body:has(#section:not([hidden])) #activity { display: none; }
+.center-pin { background: var(--ink); border: 2px solid var(--surface); border-radius: 2px; transform: rotate(45deg); }
+
+footer { display: flex; justify-content: space-between; gap: 12px; padding: 4px 14px; background: var(--surface); border-top: 1px solid var(--grid); font-size: 12px; }
+#status.error { color: var(--error); font-weight: 600; }
+
+/* The selected fault stretch on the map. */
+.fault-label { padding: 3px 11px; border: 0; border-radius: 999px; background: var(--surface); color: var(--ink); box-shadow: 0 2px 10px rgb(0 0 0 / 0.2); font-size: 12px; font-weight: 600; }
+.fault-label::before { display: none; }
+.handle { background: var(--surface); border: 2px solid var(--fault); border-radius: 50%; box-shadow: 0 1px 5px rgb(0 0 0 / 0.35); cursor: ew-resize; }
+.cut-end { display: grid; place-items: center; border-radius: 999px; background: var(--surface); color: var(--muted); box-shadow: 0 1px 5px rgb(0 0 0 / 0.2); font-size: 10px; font-weight: 600; }
+.leaflet-container.over-stretch { cursor: grab; }
+.leaflet-container.sliding { cursor: grabbing; }
+
+/* Navigation for the 3D block. */
+.nav3d { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; flex-wrap: wrap; gap: 6px; pointer-events: none; z-index: 2; }
+.nav3d > div { pointer-events: auto; box-shadow: 0 1px 6px rgb(0 0 0 / 0.14); border-radius: 4px; }
+.nav3d button { min-width: 30px; padding: 3px 10px; font-size: 12px; border-radius: 0; }
+.nav3d button:not(:first-child) { border-left: 0; }
+.nav3d button:first-child { border-radius: 4px 0 0 4px; }
+.nav3d button:last-child { border-radius: 0 4px 4px 0; }
+#section-plot canvas.moving { cursor: move; }
+#section-plot canvas.moving.dragging { cursor: grabbing; }
+
+.appbar, #show-details { display: none; }
+.credits { position: relative; }
+.credits summary { cursor: pointer; color: var(--muted); }
+.credits > div { position: absolute; right: 0; bottom: 100%; z-index: 1200; width: min(340px, 90vw); padding: 4px 12px; background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; box-shadow: 0 4px 14px rgb(0 0 0 / 0.2); }
+.credits a { color: var(--accent); }
+#map, #section-resize, #chart canvas { touch-action: none; }
+
+/* Phones, upright or sideways. */
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+  /* The zoom buttons would cover the earthquake card. */
+  #map:has(.leaflet-popup) .leaflet-control-zoom { display: none; }
+
+  body { height: 100dvh; font-size: 14px; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  /* 16px text stops iPhones zooming in when a field is tapped. */
+  input, select { font-size: 16px; }
+  button, select, input:not([type="checkbox"]):not([type="range"]) { min-height: 36px; }
+
+  .appbar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--surface); border-bottom: 1px solid var(--grid); }
+  .appbar strong { flex: 1; font-size: 17px; }
+  .appbar button[aria-pressed="true"], #show-details[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+  #filters { display: none; max-height: 60dvh; overflow-y: auto; }
+  body.show-filters #filters { display: flex; flex-direction: column; align-items: stretch; }
+  .actions { margin-left: 0; align-self: stretch; flex-wrap: wrap; }
+
+  main { position: relative; }
+  /* On a phone: a slim headline in place, opening into a sheet from the bottom. */
+  #activity:not(.open) { margin: 6px 8px; padding: 6px 6px 6px 10px; gap: 0 10px; border-radius: 12px; }
+  #activity:not(.open) .activity-text h2 { font-size: 14px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  #activity .activity-toggle { width: 40px; height: 40px; min-height: 40px; border: 0; background: var(--plane); }
+  #activity.open { position: fixed; z-index: 1500; left: 0; right: 0; bottom: 0; margin: 0 auto; max-width: 560px; max-height: 85dvh; overflow-y: auto; overscroll-behavior: contain; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "badge text toggle" "detail detail detail" "tag tag tag" "forecast forecast forecast" "note note note" "actions actions actions"; grid-template-rows: none; align-content: start; gap: 0 12px; border-radius: 20px 20px 0 0; border-bottom: 0; box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.35), 0 -6px 24px rgb(0 0 0 / 0.25); }
+  #activity.open .activity-badge { width: 60px; height: 60px; align-self: start; }
+  #activity.open .activity-badge strong { font-size: 22px; }
+  #activity.open .activity-badge span { display: none; }
+  /* The text's parts take their own rows, so the sentence can use the full width. */
+  #activity.open .activity-text { display: contents; }
+  #activity.open h2 { grid-area: text; margin: 0; font-size: 18px; line-height: 1.3; align-self: center; }
+  #activity.open .activity-text p { grid-area: detail; margin-top: 12px; font-size: 15px; }
+  #activity.open .activity-tag { grid-area: tag; justify-self: start; margin-top: 10px; font-size: 13px; }
+  #activity.open .forecast { margin-top: 16px; }
+  #activity.open .forecast > strong { font-size: 13px; }
+  #activity.open .forecast li { flex: 1; min-width: 0; padding: 10px 4px; }
+  #activity.open .forecast li strong { font-size: 24px; }
+  #activity.open .activity-note { margin-top: 10px !important; font-size: 12px; }
+  #activity.open .activity-actions { flex-direction: column; align-items: stretch; gap: 4px; margin-top: 16px; }
+  #activity.open .activity-actions button { min-height: 48px; font-size: 16px; }
+  #activity.open .activity-actions a { align-self: center; padding: 10px; font-size: 14px; }
+  aside, aside.collapsed { display: none; width: 100%; }
+  body.show-list aside { display: flex; position: absolute; inset: 0; z-index: 1100; }
+  #list-toggle { display: none; }
+  aside.collapsed header > div, aside.collapsed #sort { display: block; }
+  aside.collapsed #list { display: block; }
+
+  .viewbar { gap: 6px 10px; padding: 6px 8px; }
+  .legend { display: none; }
+  [role="tab"] { padding: 4px 12px; }
+  #depth-view { margin-left: 0; }
+  #faults-control { margin-left: auto; }
+
+  #section { flex-basis: 62%; min-height: 260px; }
+  #section-resize { height: 18px; }
+  #section header { gap: 4px 8px; padding: 4px 8px; }
+  #section h2 { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #section-note { display: none; }
+  #show-details { display: inline-block; order: 2; }
+  /* While looking underground, the view bar makes way for the picture. */
+  .viewer:has(> #section:not([hidden])) > .viewbar { display: none; }
+  #section .heading { flex-basis: calc(100% - 80px); }
+  #section header button { min-height: 32px; }
+  #section header .switch { margin-left: auto; font-size: 13px; }
+  .segmented button { min-width: 42px; }
+
+  /* The fault list opens below the picture, so a highlighted fault stays in sight. */
+  #section-cards { display: none; }
+  body.show-details #section .body { flex-direction: column; }
+  body.show-details #section-plot { flex: 1 1 55%; min-height: 0; }
+  body.show-details #section-cards { display: block; flex: 1 1 45%; width: auto; min-height: 0; padding: 8px 12px; border-left: 0; border-top: 1px solid var(--axis); border-radius: 14px 14px 0 0; box-shadow: 0 -3px 12px rgb(0 0 0 / 0.14); overscroll-behavior: contain; }
+  body.show-details #section { flex-basis: 78%; }
+  #section.simple .fault-row > input { width: 22px; height: 22px; margin-top: 8px; }
+  .fault-card summary { padding: 4px 0; min-height: 36px; }
+  .fault-all { min-height: 36px; }
+  .zoom { left: 48px; }
+  .nav3d button { padding: 3px 8px; }
+
+  #playbar { gap: 6px 8px; padding: 4px 8px; flex-wrap: nowrap; }
+  #playbar label { font-size: 0; }
+  #playbar label select { font-size: 16px; max-width: 92px; }
+  #play { min-width: 0; }
+  #scrub { min-width: 60px; }
+  #stop, #rate { display: none; }
+  .replay-clock { padding: 4px 8px; }
+  .replay-clock strong { font-size: 13px; }
+
+  footer { padding: 2px 8px; font-size: 11px; }
+  #status { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .credits summary { white-space: nowrap; }
+}
+
+/* A phone held sideways has little height to spare. */
+@media (max-height: 500px) and (pointer: coarse) {
+  .appbar { padding: 2px 10px; }
+  footer { display: none; }
+  .stage { min-height: 60px; }
+  #section { flex-basis: 75%; min-height: 180px; }
+}
+
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+  #playbar label select { max-width: 120px; }
+  .leaflet-container .leaflet-control-attribution { font-size: 9px; }
+}
+
+/* Sideways, the summary sheet is tightened so it fits the short screen. */
+@media (max-height: 500px) and (pointer: coarse) {
+  #activity.open { max-height: 98dvh; padding: 8px 14px; }
+  #activity.open .activity-badge { width: 44px; height: 44px; }
+  #activity.open .activity-badge strong { font-size: 17px; }
+  #activity.open h2 { font-size: 15px; }
+  #activity.open .activity-text p { margin-top: 4px; font-size: 13px; }
+  #activity.open .activity-tag { margin-top: 4px; font-size: 12px; }
+  #activity.open .forecast { margin-top: 6px; }
+  #activity.open .forecast > strong { margin-bottom: 3px; }
+  #activity.open .forecast li { padding: 3px 4px; }
+  #activity.open .forecast li strong { font-size: 17px; }
+  #activity.open .activity-note { margin-top: 4px !important; font-size: 11px; }
+  #activity.open .activity-actions { flex-direction: row; align-items: center; margin-top: 6px; }
+  #activity.open .activity-actions button { flex: 1; min-height: 36px; font-size: 14px; }
+  #activity.open .activity-actions a { padding: 6px 10px; }
+}
+
+/* Sideways: the map and the Underground View sit side by side. */
+@media (max-height: 500px) and (pointer: coarse) {
+  .viewer:has(> #section:not([hidden])) { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); grid-template-rows: minmax(0, 1fr) auto; }
+  .viewer:has(> #section:not([hidden])) > #playbar { grid-column: 1 / -1; }
+  /* With the fault list open, the Underground View takes the whole width. */
+  body.show-details .viewer:has(> #section:not([hidden])) > .stage { display: none; }
+  body.show-details .viewer > #section { grid-column: 1 / -1; border-left: 0; }
+  body.show-details #section .body { flex-direction: row; }
+  body.show-details #section-plot { flex-basis: 58%; }
+  body.show-details #section-cards { flex-basis: 42%; }
+  .nav3d { gap: 4px; }
+  .nav3d button { padding: 2px 6px; min-width: 26px; font-size: 11px; }
+  body.show-details #section-cards { border-radius: 0; border-top: 0; border-left: 1px solid var(--axis); box-shadow: none; }
+  .viewer > .stage { min-height: 0; }
+  .viewer > #section { min-height: 0; border-left: 2px solid var(--axis); }
+  #section-resize { display: none; }
+  #section h2 { max-width: 100%; }
+  .viewbar { padding: 2px 8px; }
+  #section header button, #section header select, .nav3d button { min-height: 28px; }
+  .zoom { top: 4px; }
+  .zoom button { width: 26px; height: 24px; }
+}
