@@ -54,10 +54,17 @@ test('a saved device location is read back only when it is a real position', () 
 test('plain-language descriptions', () => {
   assert.deepEqual([1.2, 2.5, 3.96, 4, 5.4, 6, 7.1, 8.2, null].map(sizeWord),
     ['Very small', 'Small', 'Light', 'Light', 'Moderate', 'Strong', 'Major', 'Great', 'Unmeasured']);
-  assert.equal(effectText(1, 10), 'This is a very small earthquake, usually not felt.');
-  assert.match(effectText(3.5, 10, 'mi'), /^This is a small earthquake, unlikely to cause damage\. It would likely be felt within about 15 miles/);
-  assert.match(effectText(3.5, 10, 'km'), /about \d+0 km/);
-  assert.match(effectText(2.6, 10), /Few people, if any/);
+  assert.equal(effectText(1, 10), 'This is a very small earthquake. Most people won’t feel it, though some very close may.');
+  assert.equal(effectText(2.2, 10), 'This is a very small earthquake, unlikely to cause damage. Some people within about 5 miles may feel it.');
+  // A magnitude 2.46 that drew over 100 reports: shown as 2.5.
+  assert.equal(effectText(2.46, 11), 'This is a small earthquake, unlikely to cause damage. People within about 10 miles may feel it.');
+  assert.equal(effectText(3.2, null), 'This is a small earthquake, unlikely to cause damage. It would likely be felt within about 20 miles.');
+  assert.match(effectText(3.5, 10, 'km'), /within about 50 km\.$/);
+  assert.match(effectText(4.2, 10), /^This is a light earthquake.*within about 45 miles of the epicenter\.$/);
+  assert.equal(effectText(2.8, 30), 'This is a small earthquake, unlikely to cause damage. It may be felt.');
+  // Larger quakes never claim a shorter distance than smaller ones.
+  const miles = (mag) => Number(effectText(mag, 10).match(/about (\d+) miles/)[1]);
+  assert.ok(miles(4.5) >= 45 && miles(5.5) > miles(4.5));
   // Close to the curve USGS published for a magnitude 4.41 California quake.
   assert.ok(Math.abs(intensityAt(4.41, 54, 7) - 2.68) < 0.15);
   assert.ok(feltKm(5, 10) > feltKm(4, 10) && feltKm(4, 10) > feltKm(3.5, 10));
