@@ -1,6 +1,8 @@
 # Quake Deck
 
-A desktop list, map and timeline of USGS earthquake data.
+A list, map and timeline of USGS earthquake data, as a website and a desktop app.
+
+**Website:** https://nanglewicz.github.io/quake-deck/ (published automatically from `main`).
 
 **Use my location** (website only) searches around you. **Click a quake** for a plain-language description and a **Share** button.
 
