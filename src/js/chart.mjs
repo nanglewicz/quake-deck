@@ -24,6 +24,7 @@ export function createChart(container, { onSelect, card }) {
   let range = { start: Date.now() - 864e5, end: Date.now() };
   let points = []; // screen positions, ordered by time
   let selected = null;
+  let latestId = null;
   let hovered = null;
 
   const hourFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric' });
@@ -130,6 +131,14 @@ export function createChart(container, { onSelect, card }) {
       ctx.stroke();
     };
     for (const p of points) dot(p, radius, surface, 1);
+    const newest = points.find((p) => p.q.id === latestId);
+    if (newest) {
+      ctx.beginPath();
+      ctx.arc(newest.x, newest.y, radius + 6, 0, Math.PI * 2);
+      ctx.strokeStyle = cssVar('--accent');
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+    }
     for (const p of points) {
       if (p.q.id === selected || p.q.id === hovered) dot(p, radius + 2.5, cssVar('--ink'), 2);
     }
@@ -258,6 +267,10 @@ export function createChart(container, { onSelect, card }) {
     select(id) {
       selected = id;
       draw();
+    },
+    /** Rings the newest quake among those shown; takes effect on the next setData. */
+    setLatest(id) {
+      latestId = id;
     },
   };
 }

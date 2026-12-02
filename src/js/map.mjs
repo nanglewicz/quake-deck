@@ -29,6 +29,7 @@ export function createMap(container, { onSelect, context }) {
 
   const quakeLayer = L.layerGroup().addTo(map);
   const areaLayer = L.layerGroup().addTo(map);
+  const latestLayer = L.layerGroup().addTo(map);
   const markers = new Map();
   let selected = null;
   let faultLayer = null;
@@ -143,9 +144,23 @@ export function createMap(container, { onSelect, context }) {
     onMove: (callback) => map.on('move zoom viewreset resize', callback),
     /** Called when an earthquake card opens or closes, once it is in place. */
     onCard: (callback) => map.on('popupopen popupclose', () => requestAnimationFrame(callback)),
+    /** Rings the newest quake among those shown (null removes the ring). */
+    setLatest(quake) {
+      latestLayer.clearLayers();
+      if (!quake) return;
+      const size = Math.round(radiusFor(quake.mag) * 2 + 18);
+      L.marker([quake.lat, quake.lon], {
+        icon: L.divIcon({ className: 'latest-ring', html: '<span></span>', iconSize: [size, size] }),
+        interactive: false, keyboard: false, zIndexOffset: -1000,
+      }).addTo(latestLayer);
+    },
     setReplay(on) {
       map.closePopup();
-      if (on) return quakeLayer.remove();
+      if (on) {
+        latestLayer.remove();
+        return quakeLayer.remove();
+      }
+      latestLayer.addTo(map);
       showMarkers(() => true);
       quakeLayer.addTo(map);
     },

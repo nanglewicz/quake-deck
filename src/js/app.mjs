@@ -18,7 +18,7 @@ const LIST_LIMIT = 1000;
 const REFRESH_MS = 5 * 60e3;
 const $ = (id) => document.getElementById(id);
 
-const state = { view: 'map', quakes: [], windows: null, area: null, unit: 'mi', selected: null, query: null };
+const state = { view: 'map', quakes: [], windows: null, area: null, unit: 'mi', selected: null, latestId: null, query: null };
 const postalCache = new Map();
 // "My location" is a stand-in country: the hidden code field then holds the coordinates.
 const HERE = 'here';
@@ -375,6 +375,7 @@ function renderList(quakes) {
     const text = el('span', 'text');
     text.append(el('span', 'place', q.place), el('span', 'muted', details.filter(Boolean).join(' · ')));
     const dot = el('span', `dot depth-${depthClass(q.depth)}`);
+    if (q.id === state.latestId) text.firstChild.append(el('span', 'latest-tag', 'Latest'));
     button.append(el('span', 'mag', magText(q.mag)), text, dot);
     const item = el('li');
     item.append(button);
@@ -393,7 +394,11 @@ function render() {
   const largest = quakes.reduce((m, q) => (q.mag !== null && (m === null || q.mag > m) ? q.mag : m), null);
   $('count').textContent = `${quakes.length.toLocaleString()} earthquake${quakes.length === 1 ? '' : 's'}`;
   $('summary').textContent = `${describeWindow()}${largest === null ? '' : ` · largest M ${largest.toFixed(1)}`}`;
+  const latest = quakes.reduce((best, q) => (!best || q.time > best.time ? q : best), null);
+  state.latestId = latest?.id ?? null;
   renderList(quakes);
+  chart.setLatest(state.latestId);
+  map.setLatest(latest);
   if (state.view === 'map') {
     const w = state.windows.map;
     player.load(quakes, { start: w.start, end: w.end ?? state.loadedAt });
