@@ -32,6 +32,7 @@ export function createMap(container, { onSelect, context }) {
   const latestLayer = L.layerGroup().addTo(map);
   const markers = new Map();
   let selected = null;
+  let latestId = null; // keeps the regular white border: the ring already marks it
   let faultLayer = null;
   let faultsDimmed = false;
   const faultOpacity = () => (faultsDimmed ? 0.28 : 0.75);
@@ -43,8 +44,8 @@ export function createMap(container, { onSelect, context }) {
     radius: radiusFor(quake.mag),
     fillColor: depthColors()[depthClass(quake.depth)],
     fillOpacity: 0.85,
-    color: isSelected ? cssVar('--ink') : cssVar('--surface'),
-    weight: isSelected ? 3 : 1.5,
+    color: isSelected && quake.id !== latestId ? cssVar('--ink') : cssVar('--surface'),
+    weight: isSelected && quake.id !== latestId ? 3 : 1.5,
   });
 
   /** Style changes on top of the normal dot, used to hide markers during a paused replay. */
@@ -147,6 +148,7 @@ export function createMap(container, { onSelect, context }) {
     /** Rings the newest quake among those shown (null removes the ring). */
     setLatest(quake) {
       latestLayer.clearLayers();
+      latestId = quake?.id ?? null;
       if (!quake) return;
       const size = Math.round(radiusFor(quake.mag) * 2 + 18);
       L.marker([quake.lat, quake.lon], {

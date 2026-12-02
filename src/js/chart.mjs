@@ -136,7 +136,7 @@ export function createChart(container, { onSelect, card }) {
       ctx.beginPath();
       ctx.arc(newest.x, newest.y, radius + 6, 0, Math.PI * 2);
       ctx.strokeStyle = cssVar('--accent');
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 1.5;
       ctx.stroke();
     }
     for (const p of points) {
