@@ -394,11 +394,10 @@ function render() {
   const largest = quakes.reduce((m, q) => (q.mag !== null && (m === null || q.mag > m) ? q.mag : m), null);
   $('count').textContent = `${quakes.length.toLocaleString()} earthquake${quakes.length === 1 ? '' : 's'}`;
   $('summary').textContent = `${describeWindow()}${largest === null ? '' : ` · largest M ${largest.toFixed(1)}`}`;
-  const latest = quakes.reduce((best, q) => (!best || q.time > best.time ? q : best), null);
-  state.latestId = latest?.id ?? null;
+  state.latest = quakes.reduce((best, q) => (!best || q.time > best.time ? q : best), null);
+  state.latestId = state.latest?.id ?? null;
   renderList(quakes);
-  chart.setLatest(state.latestId);
-  map.setLatest(latest);
+  markLatest();
   if (state.view === 'map') {
     const w = state.windows.map;
     player.load(quakes, { start: w.start, end: w.end ?? state.loadedAt });
@@ -412,6 +411,14 @@ function render() {
   }
 }
 
+/** The halo and the "Latest" chip mark the newest quake until a person selects it. */
+function markLatest() {
+  const show = state.latestId !== null && state.latestId !== state.selected;
+  map.setLatest(show ? state.latest : null);
+  chart.setLatest(show ? state.latestId : null);
+  for (const tag of $('list').querySelectorAll('.latest-tag')) tag.hidden = !show;
+}
+
 function select(id, source) {
   // Picking from the list returns to the normal map so the event can be shown.
   if (source === 'list') {
@@ -421,6 +428,7 @@ function select(id, source) {
     map.resize();
   }
   state.selected = id;
+  markLatest();
   for (const button of $('list').querySelectorAll('.quake')) {
     const on = button.dataset.id === id;
     button.setAttribute('aria-pressed', String(on));
