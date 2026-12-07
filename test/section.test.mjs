@@ -207,7 +207,7 @@ test('zoom keeps the point under the pointer still, and pitch stays upright', ()
   near(zoomed.y + at[1] * zoomed.zoom, 20, 1e-9);
   assert.equal(zoomAt(cam, 1e6).zoom, 30);
   assert.equal(orbit(cam, 0, 500).pitch, 90);
-  assert.equal(orbit(cam, 0, -500).pitch, 0);
+  assert.equal(orbit(cam, 0, -500).pitch, -90);
   assert.deepEqual([pan(cam, 5, 6).x, pan(cam, 5, 6).y], [125, -54]);
   near(between({ ...cam, yaw: 350 }, { ...cam, yaw: 10 }, 0.5).yaw, 0, 1e-9);
 });

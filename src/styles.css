@@ -339,7 +339,10 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 4px 
   /* The zoom buttons would cover the earthquake card. */
   #map:has(.leaflet-popup) .leaflet-control-zoom, #map:has(.leaflet-popup) .replay-clock { display: none; }
 
-  body { height: 100dvh; font-size: 14px; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  /* The app fills the screen exactly and never scrolls as a page, so the top bar and the footer stay in view. */
+  html { height: 100dvh; overflow: hidden; }
+  .viewer { min-height: 0; overflow: hidden; }
+  body { height: 100dvh; overflow: hidden; font-size: 14px; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
   /* 16px text stops iPhones zooming in when a field is tapped. */
   input, select { font-size: 16px; }
   button, select, input:not([type="checkbox"]):not([type="range"]) { min-height: 36px; }
@@ -411,7 +414,7 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 4px 
   #depth-view { margin-left: 0; }
   #faults-control { margin-left: auto; }
 
-  #section { flex-basis: 62%; min-height: 260px; }
+  #section { flex-basis: 62%; min-height: 220px; }
   #section-resize { height: 18px; }
   #section header { gap: 4px 8px; padding: 4px 8px; }
   #section h2 { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

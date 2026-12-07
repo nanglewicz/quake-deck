@@ -432,7 +432,13 @@ function select(id, source) {
   for (const button of $('list').querySelectorAll('.quake')) {
     const on = button.dataset.id === id;
     button.setAttribute('aria-pressed', String(on));
-    if (on && source !== 'list') button.scrollIntoView({ block: 'nearest' });
+    if (on && source !== 'list') {
+      // Scroll only the list: scrollIntoView could also move the whole page on a phone.
+      const list = $('list').getBoundingClientRect();
+      const row = button.getBoundingClientRect();
+      if (row.top < list.top) $('list').scrollTop -= list.top - row.top;
+      else if (row.bottom > list.bottom) $('list').scrollTop += row.bottom - list.bottom;
+    }
   }
   if (state.view === 'map') map.select(id, { focus: source === 'list' });
   else chart.select(id);

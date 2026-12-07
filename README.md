@@ -65,7 +65,7 @@ want to look beneath.
   boundary, the two plates are shaded differently.
 - **3D** navigation: drag to rotate; right-drag, Shift-drag or arrow keys to move; scroll or
   pinch to zoom at the pointer; double-click to centre on a quake or point. **Move** makes
-  dragging and scrolling pan instead. **Top**, **Front** and **Side** jump to set views.
+  dragging and scrolling pan instead. **Top**, **Side** and **Bottom** jump to set views, and **Center** moves to the latest earthquake.
 - **3D** shows a block of ground around the stretch. Where two plates share the block, an arrow
   on each shows how they move relative to each other. Vertical sets how much heights and depths are exaggerated. The same
   neighbouring faults appear as in 2D.

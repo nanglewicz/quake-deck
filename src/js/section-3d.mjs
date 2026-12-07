@@ -9,6 +9,7 @@ import { plainMovement } from './terms.mjs';
 import { projector, recenter, pivotOn, zoomAt, pan, orbit, between } from './camera.mjs';
 
 const FONT = '12px system-ui, "Segoe UI", sans-serif';
+const PHONE_ZOOM = 2.5;
 const HOME = { yaw: 335, pitch: 28, zoom: 1, x: 0, y: 0, pivot: null };
 const GLIDE_MS = 280;
 const KEY_STEP = 48; // pixels moved per arrow press
@@ -47,6 +48,7 @@ export function createBlockCanvas(container, { onView, onPick, nearKm }) {
   let anchors = []; // points that can become the centre of rotation
   let view = { width: 0, height: 0, scale: 1 };
   let gliding = null;
+  let focusLatest = false; // a phone opens zoomed in on the newest earthquake
   const pointers = new Map(); // fingers or buttons currently down
 
   function draw() {
@@ -65,6 +67,11 @@ export function createBlockCanvas(container, { onView, onPick, nearKm }) {
     anchors = [];
 
     const { half, depth, exaggeration, terrain, plane, others, quakes, selectedTrace } = model;
+    if (focusLatest) {
+      focusLatest = false;
+      const point = latestPoint();
+      if (point) camera = { ...camera, pivot: point, x: 0, y: 0, zoom: PHONE_ZOOM };
+    }
     faultLines = [];
     const ink = cssVar('--ink');
     const muted = cssVar('--muted');
@@ -387,16 +394,21 @@ export function createBlockCanvas(container, { onView, onPick, nearKm }) {
   /** Turns around whatever is in the middle of the screen. */
   const turn = (yaw, pitch) => act(orbit(recenter(camera, view.scale), yaw, pitch));
   const reset = () => glide({ ...HOME });
-  /** Moves the middle of the view to the newest earthquake that is shown. */
-  const centerLatest = () => {
-    onPick();
+  /** Where the newest earthquake that is shown sits in the block, or null. */
+  const latestPoint = () => {
     let latest = null;
     for (const item of model?.quakes ?? []) {
       if (item.quake.depth > model.depth) continue;
       if (!latest || item.quake.time > latest.quake.time) latest = item;
     }
-    if (!latest) return;
-    const here = pivotOn(camera, [latest.east, latest.north, -latest.quake.depth * model.exaggeration], view.scale);
+    return latest && [latest.east, latest.north, -latest.quake.depth * model.exaggeration];
+  };
+  /** Moves the middle of the view to the newest earthquake that is shown. */
+  const centerLatest = () => {
+    onPick();
+    const point = latestPoint();
+    if (!point) return;
+    const here = pivotOn(camera, point, view.scale);
     camera = here;
     glide({ ...here, x: 0, y: 0, zoom: Math.max(here.zoom, 2) });
   };
@@ -417,8 +429,8 @@ export function createBlockCanvas(container, { onView, onPick, nearKm }) {
   // The view buttons sit right beside Rotate and Move; the zoom buttons wrap to the next row if space is short.
   const views = group();
   control('Top', 'Look straight down, north up', () => preset(0, 90), views);
-  control('Front', 'Look along the fault, matching the 2D view', () => preset(model.heading - 90, 0), views);
   control('Side', 'Face the fault', () => preset(model.heading, 0), views);
+  control('Bottom', 'Look up from underneath', () => preset(0, -90), views);
   control('Center', 'Center the view on the latest earthquake', centerLatest, views);
   const zooms = group();
   control('+', 'Zoom in', () => zoomBy(1.4), zooms);
@@ -565,6 +577,7 @@ export function createBlockCanvas(container, { onView, onPick, nearKm }) {
       if (fresh) {
         stopGlide();
         camera = { ...HOME };
+        focusLatest = window.matchMedia('(max-width: 760px), (max-height: 500px) and (pointer: coarse)').matches;
       }
       draw();
     },

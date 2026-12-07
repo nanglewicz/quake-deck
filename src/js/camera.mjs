@@ -59,8 +59,8 @@ export const pan = (camera, dx, dy) => ({ ...camera, x: camera.x + dx, y: camera
 export const orbit = (camera, yaw, pitch) => ({
   ...camera,
   yaw: (((camera.yaw + yaw) % 360) + 360) % 360,
-  // From level with the ground to straight down; never upside down.
-  pitch: Math.min(90, Math.max(0, camera.pitch + pitch)),
+  // From straight up (looking from below) to straight down; never upside down.
+  pitch: Math.min(90, Math.max(-90, camera.pitch + pitch)),
 });
 
 /** A camera part way between two, turning the short way round. t runs from 0 to 1. */
