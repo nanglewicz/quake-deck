@@ -400,7 +400,7 @@ export function createBlockCanvas(container, { onView, onPick, nearKm }) {
     camera = here;
     glide({ ...here, x: 0, y: 0, zoom: Math.max(here.zoom, 2) });
   };
-  const preset = (yaw, pitch) => glide({ ...HOME, yaw: ((yaw % 360) + 360) % 360, pitch, pivot: null });
+  const preset = (yaw, pitch) => glide({ ...HOME, zoom: camera.zoom, yaw: ((yaw % 360) + 360) % 360, pitch, pivot: null });
 
   const tools = group();
   const choose = (next) => {
@@ -419,7 +419,6 @@ export function createBlockCanvas(container, { onView, onPick, nearKm }) {
   control('Top', 'Look straight down, north up', () => preset(0, 90), views);
   control('Front', 'Look along the fault, matching the 2D view', () => preset(model.heading - 90, 0), views);
   control('Side', 'Face the fault', () => preset(model.heading, 0), views);
-  control('Reset', 'Return to the starting view', reset, views);
   control('Center', 'Center the view on the latest earthquake', centerLatest, views);
   const zooms = group();
   control('+', 'Zoom in', () => zoomBy(1.4), zooms);
