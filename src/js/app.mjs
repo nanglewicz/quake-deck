@@ -15,7 +15,7 @@ import { nearestFault, lonDelta } from './section-core.mjs';
 import { createResizer } from './resize.mjs';
 
 const LIST_LIMIT = 1000;
-const REFRESH_MS = 5 * 60e3;
+const REFRESH_MS = 60e3;
 const $ = (id) => document.getElementById(id);
 
 const state = { view: 'map', quakes: [], windows: null, area: null, unit: 'mi', selected: null, latestId: null, query: null };

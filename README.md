@@ -42,7 +42,7 @@ All times are shown in your computer's local time zone.
 current time while "Now" is checked.
 
 Fault lines are a map overlay. Refresh repeats the last search immediately, and
-Auto-refresh does so every 5 minutes.
+Auto-refresh does so every minute.
 
 ## Dark mode
 

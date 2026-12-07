@@ -41,7 +41,7 @@
 
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
-html, body { height: 100%; margin: 0; }
+html, body { height: 100%; margin: 0; overscroll-behavior-y: none; /* no pull-down page refresh on a phone */ }
 body {
   display: flex;
   flex-direction: column;
@@ -102,7 +102,7 @@ aside.collapsed { width: 44px; }
 aside.collapsed header { justify-content: center; padding: 10px 4px; }
 aside.collapsed header > div, aside.collapsed #sort, aside.collapsed #list { display: none; }
 h1 { font-size: 16px; margin: 0; }
-#list { list-style: none; margin: 0; padding: 0; overflow-y: auto; flex: 1; }
+#list { list-style: none; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; flex: 1; }
 .quake {
   display: flex;
   align-items: center;
