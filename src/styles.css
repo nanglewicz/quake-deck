@@ -366,7 +366,7 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 4px 
   #filters-hide { display: block; order: 2; min-height: 44px; }
   /* A line break keeps Hide and Search together on their own row. */
   .actions::after { content: ''; order: 1; width: 100%; }
-  .actions > :not(.primary, #filters-hide) { order: 0; }
+  .actions > :not(.primary, #filters-hide, .sheet-handle) { order: 0; }
 
   /* The timeline card opens clear of the finger that asked for it. */
   .pinned-card.chart-card { position: fixed; z-index: 1300; left: 8px; right: 8px; width: auto; margin: 0 auto; max-width: 420px; max-height: 60dvh; font-size: 15px; padding: 14px 44px 14px 16px; }
