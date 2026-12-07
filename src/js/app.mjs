@@ -274,7 +274,7 @@ async function search({ background = false } = {}) {
   const controller = (request = new AbortController());
   const signal = anySignal(controller.signal, 60e3);
   document.body.classList.add('loading');
-  $('refresh').disabled = true;
+  $('refresh').disabled = $('refresh-top').disabled = true;
   showCurrentFinish();
   setStatus('Loading earthquakes…');
   try {
@@ -312,7 +312,7 @@ async function search({ background = false } = {}) {
   } finally {
     if (controller === request) {
       document.body.classList.remove('loading');
-      $('refresh').disabled = false;
+      $('refresh').disabled = $('refresh-top').disabled = false;
     }
   }
 }
@@ -513,7 +513,7 @@ $('filters').addEventListener('change', (e) => {
   // Picking a time range or fault applies right away. Typed values apply on Search or Enter.
   if (id === 'preset' || id === 'major') search();
 });
-$('refresh').addEventListener('click', () => search({ background: true }));
+for (const id of ['refresh', 'refresh-top']) $(id).addEventListener('click', () => search({ background: true }));
 $('postal').addEventListener('input', syncHome);
 $('radius').addEventListener('input', syncHome);
 $('home-set').addEventListener('click', saveHome);
@@ -566,6 +566,36 @@ function closePanel(name) {
 }
 $('filters').addEventListener('submit', () => closePanel('show-filters'));
 $('filters-hide').addEventListener('click', () => closePanel('show-filters'));
+
+/** Whether a swipe that began on el would scroll something inside the panel instead of closing it. */
+function scrollsDown(el, panel) {
+  for (let node = el; node && node !== panel.parentElement; node = node.parentElement) {
+    const scrolls = /auto|scroll/.test(getComputedStyle(node).overflowY);
+    if (scrolls && node.scrollHeight > node.clientHeight + 1 && node.scrollTop + node.clientHeight < node.scrollHeight - 2) return true;
+  }
+  return false;
+}
+
+/** On a phone, swiping up closes a panel that covers the map (unless the swipe is scrolling it). */
+function swipeUpToClose(panel, name) {
+  let start = null;
+  panel.addEventListener('touchstart', (event) => {
+    const t = event.touches[0];
+    start = event.touches.length === 1 && !event.target.closest('input[type="range"]') ? { x: t.clientX, y: t.clientY, target: event.target } : null;
+  }, { passive: true });
+  panel.addEventListener('touchcancel', () => (start = null), { passive: true });
+  panel.addEventListener('touchend', (event) => {
+    const from = start;
+    start = null;
+    if (!from || !document.body.classList.contains(name)) return;
+    const t = event.changedTouches[0];
+    const up = from.y - t.clientY;
+    if (up < 70 || Math.abs(t.clientX - from.x) > up * 0.6 || scrollsDown(from.target, panel)) return;
+    closePanel(name);
+  }, { passive: true });
+}
+swipeUpToClose($('filters'), 'show-filters');
+swipeUpToClose(document.querySelector('aside'), 'show-list');
 
 /** Frames a search that finished while the map was covered. */
 function frameWhenShown() {

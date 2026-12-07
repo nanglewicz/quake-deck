@@ -387,6 +387,19 @@ export function createBlockCanvas(container, { onView, onPick, nearKm }) {
   /** Turns around whatever is in the middle of the screen. */
   const turn = (yaw, pitch) => act(orbit(recenter(camera, view.scale), yaw, pitch));
   const reset = () => glide({ ...HOME });
+  /** Moves the middle of the view to the newest earthquake that is shown. */
+  const centerLatest = () => {
+    onPick();
+    let latest = null;
+    for (const item of model?.quakes ?? []) {
+      if (item.quake.depth > model.depth) continue;
+      if (!latest || item.quake.time > latest.quake.time) latest = item;
+    }
+    if (!latest) return;
+    const here = pivotOn(camera, [latest.east, latest.north, -latest.quake.depth * model.exaggeration], view.scale);
+    camera = here;
+    glide({ ...here, x: 0, y: 0, zoom: Math.max(here.zoom, 2) });
+  };
   const preset = (yaw, pitch) => glide({ ...HOME, yaw: ((yaw % 360) + 360) % 360, pitch, pivot: null });
 
   const tools = group();
@@ -401,14 +414,16 @@ export function createBlockCanvas(container, { onView, onPick, nearKm }) {
     button.dataset.tool = id;
     button.setAttribute('aria-pressed', String(id === tool));
   }
-  const zooms = group();
-  control('+', 'Zoom in', () => zoomBy(1.4), zooms);
-  control('−', 'Zoom out', () => zoomBy(1 / 1.4), zooms);
+  // The view buttons sit right beside Rotate and Move; the zoom buttons wrap to the next row if space is short.
   const views = group();
   control('Top', 'Look straight down, north up', () => preset(0, 90), views);
   control('Front', 'Look along the fault, matching the 2D view', () => preset(model.heading - 90, 0), views);
   control('Side', 'Face the fault', () => preset(model.heading, 0), views);
   control('Reset', 'Return to the starting view', reset, views);
+  control('Center', 'Center the view on the latest earthquake', centerLatest, views);
+  const zooms = group();
+  control('+', 'Zoom in', () => zoomBy(1.4), zooms);
+  control('−', 'Zoom out', () => zoomBy(1 / 1.4), zooms);
 
   const fromMiddle = (clientX, clientY) => {
     const box = canvas.getBoundingClientRect();

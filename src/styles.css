@@ -346,6 +346,8 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 4px 
 
   .appbar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--surface); border-bottom: 1px solid var(--grid); }
   .appbar strong { flex: 1; font-size: 17px; }
+  /* On a phone, Refresh sits in the top bar, in reach without opening the filters. */
+  #refresh { display: none; }
   .appbar button[aria-pressed="true"], #show-details[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
 
   #filters { display: none; max-height: 60dvh; overflow-y: auto; }
@@ -432,7 +434,8 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 4px 
   .fault-card summary { padding: 4px 0; min-height: 36px; }
   .fault-all { min-height: 36px; }
   .zoom { left: 48px; }
-  .nav3d button { padding: 3px 8px; }
+  .nav3d { gap: 4px; }
+  .nav3d button { padding: 3px 6px; }
 
   #playbar { gap: 6px 8px; padding: 4px 8px; flex-wrap: nowrap; }
   #playbar label { font-size: 0; }
