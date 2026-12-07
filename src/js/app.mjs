@@ -585,23 +585,28 @@ function scrollsDown(el, panel) {
 /** On a phone, swiping up closes a panel that covers the map (unless the swipe is scrolling it). */
 function swipeUpToClose(panel, name) {
   let start = null;
+  /** Closes the panel once a finger has clearly moved up. */
+  const check = (t) => {
+    if (!start || !document.body.classList.contains(name)) return;
+    const up = start.y - t.clientY;
+    if (up < 50 || Math.abs(t.clientX - start.x) > up * 0.8) return;
+    // The header, the button bar and the handle never scroll, so a swipe up there always closes.
+    const from = start.target;
+    start = null;
+    if (!from.closest('[data-swipe-close]') && scrollsDown(from, panel)) return;
+    closePanel(name);
+  };
   panel.addEventListener('touchstart', (event) => {
     const t = event.touches[0];
     start = event.touches.length === 1 && !event.target.closest('input[type="range"]') ? { x: t.clientX, y: t.clientY, target: event.target } : null;
   }, { passive: true });
+  panel.addEventListener('touchmove', (event) => check(event.touches[0]), { passive: true });
+  panel.addEventListener('touchend', (event) => check(event.changedTouches[0]), { passive: true });
   panel.addEventListener('touchcancel', () => (start = null), { passive: true });
-  panel.addEventListener('touchend', (event) => {
-    const from = start;
-    start = null;
-    if (!from || !document.body.classList.contains(name)) return;
-    const t = event.changedTouches[0];
-    const up = from.y - t.clientY;
-    if (up < 70 || Math.abs(t.clientX - from.x) > up * 0.6 || scrollsDown(from.target, panel)) return;
-    closePanel(name);
-  }, { passive: true });
 }
 swipeUpToClose($('filters'), 'show-filters');
 swipeUpToClose(document.querySelector('aside'), 'show-list');
+document.querySelector('aside .sheet-handle').addEventListener('click', () => closePanel('show-list'));
 
 /** Frames a search that finished while the map was covered. */
 function frameWhenShown() {

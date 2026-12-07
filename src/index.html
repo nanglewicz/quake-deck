@@ -104,13 +104,14 @@
       </div>
     </fieldset>
 
-    <div class="actions">
+    <div class="actions" data-swipe-close>
       <button type="submit" class="primary">Search</button>
       <button type="button" id="filters-hide">▴ Hide filters</button>
       <button type="button" id="reset-view" title="Clear the search and show today's earthquakes worldwide">Reset</button>
       <button type="button" id="refresh" title="Fetch the latest data for the last search">Refresh</button>
       <label class="switch" title="Re-run the last search every 5 minutes"><input type="checkbox" id="auto" checked> Auto-refresh</label>
       <label class="switch"><input type="checkbox" id="dark" role="switch"> Dark mode</label>
+      <div class="sheet-handle" aria-hidden="true"></div>
     </div>
   </form>
 
@@ -118,7 +119,7 @@
 
   <main>
     <aside>
-      <header>
+      <header data-swipe-close>
         <div>
           <h1 id="count">Earthquakes</h1>
           <div id="summary" class="muted"></div>
@@ -130,6 +131,7 @@
         <button type="button" id="list-toggle" aria-expanded="true" aria-controls="list" title="Hide the list">«</button>
       </header>
       <ol id="list"></ol>
+      <div class="sheet-handle" data-swipe-close aria-hidden="true"></div>
     </aside>
 
     <section class="viewer">

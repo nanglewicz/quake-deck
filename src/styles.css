@@ -328,6 +328,7 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 4px 
 #section-plot canvas.moving.dragging { cursor: grabbing; }
 
 .appbar, #show-details, #filters-hide { display: none; }
+.sheet-handle { display: none; }
 .credits { position: relative; }
 .credits summary { cursor: pointer; color: var(--muted); }
 .credits > div { position: absolute; right: 0; bottom: 100%; z-index: 1200; width: min(340px, 90vw); padding: 4px 12px; background: var(--surface); border: 1px solid var(--axis); border-radius: 6px; box-shadow: 0 4px 14px rgb(0 0 0 / 0.2); }
@@ -403,6 +404,13 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 4px 
   #activity.open .activity-actions button { min-height: 48px; font-size: 16px; }
   #activity.open .activity-actions a { align-self: center; padding: 10px; font-size: 14px; }
   aside, aside.collapsed { display: none; width: 100%; }
+  /* A small bar shows that a panel over the map can be swiped up to close. */
+  .sheet-handle { display: grid; place-items: center; flex: none; height: 28px; background: var(--surface); }
+  aside .sheet-handle { border-top: 1px solid var(--grid); }
+  .sheet-handle::after { content: ''; width: 48px; height: 5px; border-radius: 3px; background: var(--muted); opacity: 0.6; }
+  .actions .sheet-handle { order: 9; flex-basis: 100%; margin-bottom: -6px; }
+  [data-swipe-close] { touch-action: none; }
+  body:not(.show-filters) .actions .sheet-handle { display: none; }
   body.show-list aside { display: flex; position: absolute; inset: 0; z-index: 1100; }
   #list-toggle { display: none; }
   aside.collapsed header > div, aside.collapsed #sort { display: block; }
@@ -492,6 +500,7 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 4px 
 @media (max-height: 500px) and (pointer: coarse) {
   body.show-filters .actions { flex-wrap: nowrap; padding: 6px 0; }
   body.show-filters .actions::after { display: none; }
+  .actions .sheet-handle { display: none !important; }
 }
 
 /* Sideways: the map and the Underground View sit side by side. */
