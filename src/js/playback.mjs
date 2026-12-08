@@ -67,7 +67,7 @@ export function createPlayer({ map, playButton, stopButton, slider, speed, reado
       if (quake.mag > LABEL_ABOVE && age < trail) labels.push({ quake, point, radius, alpha: labelAlpha(age, trail) });
     }
     // Labels of larger events go on top of every dot and fade away with age.
-    ctx.font = '600 13px system-ui, "Segoe UI", sans-serif';
+    ctx.font = '600 13px "Inter Variable", system-ui, -apple-system, "Segoe UI", sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'bottom';
     for (const { quake, point, radius, alpha } of labels) {

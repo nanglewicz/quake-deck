@@ -8,6 +8,8 @@ const HIT_RADIUS = 14;
 const TOUCH_RADIUS = 24; // a fingertip is less exact than a pointer
 const HOUR_SPACING = 18; // px
 const SLANT_EXTRA = 16; // px of extra bottom margin for slanted labels
+const MIN_SPAN = 10 * 60e3; // the closest zoom: ten minutes across
+const DRAG_PX = 6; // movement before a press counts as a drag, not a tap
 
 export function createChart(container, { onSelect, card }) {
   const canvas = el('canvas');
@@ -21,7 +23,10 @@ export function createChart(container, { onSelect, card }) {
   const ctx = canvas.getContext('2d');
 
   let quakes = [];
-  let range = { start: Date.now() - 864e5, end: Date.now() };
+  let full = { start: Date.now() - 864e5, end: Date.now() }; // everything that was searched
+  let range = full; // the part in view; narrower than full when zoomed
+  let plotBox = { x: MARGIN.left, w: 1 };
+  const zoomed = () => range.start > full.start + 1 || range.end < full.end - 1;
   let points = []; // screen positions, ordered by time
   let selected = null;
   let latestId = null;
@@ -61,10 +66,11 @@ export function createChart(container, { onSelect, card }) {
     // reduce, not Math.min(...), so 20,000 points are safe
     const lo = Math.floor(mags.reduce((a, b) => Math.min(a, b), 0));
     const hi = Math.max(lo + 1, Math.ceil(mags.reduce((a, b) => Math.max(a, b), 5) + 0.2));
+    plotBox = { x: plot.x, w: plot.w };
     const x = (t) => plot.x + ((t - range.start) / (range.end - range.start)) * plot.w;
     const y = (m) => plot.y + plot.h - ((m - lo) / (hi - lo)) * plot.h;
 
-    ctx.font = '12px system-ui, "Segoe UI", sans-serif';
+    ctx.font = '12px "Inter Variable", system-ui, -apple-system, "Segoe UI", sans-serif';
     ctx.lineWidth = 1;
     const line = (x1, y1, x2, y2, color) => {
       ctx.strokeStyle = color;
@@ -119,8 +125,10 @@ export function createChart(container, { onSelect, card }) {
 
     const colors = depthColors();
     const surface = cssVar('--surface');
-    points = quakes.map((q) => ({ q, x: x(q.time), y: y(q.mag) }));
-    const radius = quakes.length > 2000 ? 3 : 4.5;
+    // Only what is in view is drawn, so zooming in on a busy week stays quick.
+    const shown = quakes.filter((q) => q.time >= range.start - 36e5 && q.time <= range.end + 36e5);
+    points = shown.map((q) => ({ q, x: x(q.time), y: y(q.mag) }));
+    const radius = shown.length > 2000 ? 3 : 4.5;
     const dot = (p, r, ring, ringWidth) => {
       ctx.beginPath();
       ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
@@ -144,8 +152,73 @@ export function createChart(container, { onSelect, card }) {
     }
 
     empty.hidden = quakes.length > 0;
+    syncZoomBar();
     canvas.setAttribute('aria-label', `Scatter chart of ${quakes.length} earthquakes, magnitude over local time. The list beside it shows the same events.`);
   }
+
+  // Day, Week and All buttons, shown only when the search covers more than that.
+  const bar = el('div', 'chart-zoom');
+  const presets = [['Day', 864e5], ['Week', 7 * 864e5], ['All', Infinity]].map(([label, span]) => {
+    const button = el('button', null, label);
+    button.type = 'button';
+    button.title = span === Infinity ? 'Show the whole search' : `Show the latest ${label.toLowerCase()}`;
+    button.addEventListener('click', () => {
+      setView(span === Infinity ? full : { start: full.end - span, end: full.end });
+    });
+    bar.append(button);
+    return { button, span };
+  });
+  container.append(bar);
+  function syncZoomBar() {
+    const total = full.end - full.start;
+    bar.hidden = total <= 864e5 * 1.05;
+    for (const { button, span } of presets) {
+      button.hidden = span !== Infinity && span >= total * 0.98;
+      const current = span === Infinity ? !zoomed() : Math.abs(range.end - range.start - span) < 1e3;
+      button.setAttribute('aria-pressed', String(current));
+    }
+  }
+
+  function setViewQuiet(next) {
+    const total = full.end - full.start;
+    const span = Math.max(Math.min(MIN_SPAN, total), Math.min(next.end - next.start, total));
+    const from = Math.max(full.start, Math.min(next.start, full.end - span));
+    range = { start: from, end: from + span };
+  }
+
+  /** Shows a stretch of time, kept inside the search and no narrower than ten minutes. */
+  function setView({ start, end }) {
+    const total = full.end - full.start;
+    const span = Math.max(Math.min(MIN_SPAN, total), Math.min(end - start, total));
+    const from = Math.max(full.start, Math.min(start, full.end - span));
+    range = { start: from, end: from + span };
+    hover(null);
+    unpin();
+    draw();
+  }
+  const timeAt = (px) => range.start + ((px - plotBox.x) / plotBox.w) * (range.end - range.start);
+  /** Zooms by a factor around a screen position, so the time under it stays put. */
+  function zoomAround(factor, px) {
+    const span = range.end - range.start;
+    const next = span / factor;
+    const t = timeAt(px);
+    const keep = (t - range.start) / span;
+    setView({ start: t - keep * next, end: t - keep * next + next });
+  }
+  const panBy = (dx) => {
+    const shift = (-dx / plotBox.w) * (range.end - range.start);
+    setView({ start: range.start + shift, end: range.end + shift });
+  };
+
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const box = canvas.getBoundingClientRect();
+    const unit = e.deltaMode === 1 ? 32 : 1;
+    // Sideways scrolling, or Shift, slides along the time axis; otherwise the wheel and a trackpad pinch zoom.
+    if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return panBy(-(e.deltaX || e.deltaY) * unit);
+    zoomAround(Math.exp(-Math.max(-300, Math.min(300, e.deltaY * unit)) * (e.ctrlKey ? 0.01 : 0.002)), e.clientX - box.left);
+  }, { passive: false });
+  canvas.addEventListener('dblclick', () => setView(full));
 
   function showTooltip(p) {
     // The open card already says it.
@@ -223,10 +296,53 @@ export function createChart(container, { onSelect, card }) {
 
   // Fingers have no hover: a tap opens the card, which stays until closed.
   let touched = false;
-  canvas.addEventListener('pointerdown', (e) => (touched = e.pointerType === 'touch'));
-  canvas.addEventListener('pointermove', (e) => e.pointerType !== 'touch' && hover(nearest(e)));
+  const fingers = new Map(); // pointers currently down, for dragging and pinching
+  let dragged = false;
+  let travelled = 0;
+  canvas.addEventListener('pointerdown', (e) => {
+    touched = e.pointerType === 'touch';
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (fingers.size === 1) [dragged, travelled] = [false, 0];
+    try {
+      canvas.setPointerCapture(e.pointerId);
+    } catch {
+      // Dragging still works while the pointer stays over the chart.
+    }
+  });
+  const lift = (e) => fingers.delete(e.pointerId);
+  canvas.addEventListener('pointerup', lift);
+  canvas.addEventListener('pointercancel', lift);
+  canvas.addEventListener('pointermove', (e) => {
+    const held = fingers.get(e.pointerId);
+    if (held) {
+      const [dx, dy] = [e.clientX - held.x, e.clientY - held.y];
+      const box = canvas.getBoundingClientRect();
+      if (fingers.size === 2) {
+        // Two fingers: spread to zoom in, pinch to zoom out, slide to move along the time axis.
+        const other = [...fingers].find(([id]) => id !== e.pointerId)[1];
+        const before = Math.abs(held.x - other.x);
+        const after = Math.abs(e.clientX - other.x);
+        Object.assign(held, { x: e.clientX, y: e.clientY });
+        dragged = true;
+        if (before > 8 && after > 8) zoomAround(after / before, (e.clientX + other.x) / 2 - box.left);
+        panBy(dx / 2);
+        return;
+      }
+      Object.assign(held, { x: e.clientX, y: e.clientY });
+      travelled += Math.abs(dx) + Math.abs(dy);
+      if (travelled > DRAG_PX) {
+        dragged = true;
+        tooltip.hidden = true;
+        if (dx) panBy(dx);
+      }
+      return;
+    }
+    if (e.pointerType !== 'touch') hover(nearest(e));
+  });
   canvas.addEventListener('pointerleave', (e) => e.pointerType !== 'touch' && hover(null));
   canvas.addEventListener('click', (e) => {
+    // The end of a drag or pinch is not a tap on a quake.
+    if (dragged) return (dragged = false);
     // Some browsers do not say on the click itself whether it was a finger.
     const p = nearest({ clientX: e.clientX, clientY: e.clientY, pointerType: touched ? 'touch' : 'mouse' });
     if (!p) return unpin();
@@ -255,7 +371,17 @@ export function createChart(container, { onSelect, card }) {
   return {
     setData(all, window_) {
       quakes = all.filter((q) => q.mag !== null).sort((a, b) => a.time - b.time);
-      range = window_;
+      // A refresh that only moves the end keeps the zoom; a different search starts from the whole range.
+      const keep = zoomed() && Math.abs(window_.start - full.start) < 1e3;
+      const span = range.end - range.start;
+      const pinnedToEnd = range.end >= full.end - 1;
+      full = window_;
+      range = full;
+      if (keep) {
+        const end = pinnedToEnd ? full.end : Math.min(range.end, full.end);
+        range = full;
+        setViewQuiet({ start: end - span, end });
+      }
       hovered = null;
       tooltip.hidden = true;
       // A refresh leaves the card open while its quake is still shown.

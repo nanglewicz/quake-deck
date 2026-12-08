@@ -16,7 +16,7 @@ const TOP = 22;
 const BOTTOM = 38;
 const MIN_ZOOM = 0.1;
 const MAX_ZOOM = 25;
-const FONT = '12px system-ui, "Segoe UI", sans-serif';
+const FONT = '12px "Inter Variable", system-ui, -apple-system, "Segoe UI", sans-serif';
 /** Quakes this close to the modeled plane count as "on the fault". */
 export const NEAR_KM = 3;
 /** A fault whose bottom is not recorded is drawn this deep, fading out, rather than running off the picture. */

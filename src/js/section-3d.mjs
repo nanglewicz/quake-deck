@@ -9,7 +9,7 @@ import { kmPer, speedText } from './simple.mjs';
 import { plainMovement } from './terms.mjs';
 import { projector, recenter, pivotOn, zoomAt, pan, orbit, between } from './camera.mjs';
 
-const FONT = '12px system-ui, "Segoe UI", sans-serif';
+const FONT = '12px "Inter Variable", system-ui, -apple-system, "Segoe UI", sans-serif';
 const PHONE_ZOOM = 2.5;
 const HOME = { yaw: 335, pitch: 28, zoom: 1, x: 0, y: 0, pivot: null };
 const GLIDE_MS = 280;
