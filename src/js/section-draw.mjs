@@ -7,6 +7,7 @@ import { SYMBOLS, plainMovement } from './terms.mjs';
 import { el, magText, depthText, shortTime, cssVar, depthColors } from './format.mjs';
 import { distanceText } from './plain.mjs';
 import { kmPer } from './simple.mjs';
+import { plateShape } from './slab.mjs';
 import { onThemeChange } from './theme.mjs';
 
 const LEFT = 52;
@@ -18,6 +19,8 @@ const MAX_ZOOM = 25;
 const FONT = '12px system-ui, "Segoe UI", sans-serif';
 /** Quakes this close to the modeled plane count as "on the fault". */
 export const NEAR_KM = 3;
+/** A fault whose bottom is not recorded is drawn this deep, fading out, rather than running off the picture. */
+const TYPICAL_FAULT_KM = 20;
 
 /** A round step giving about `count` ticks. */
 function niceTicks(lo, hi, count) {
@@ -65,6 +68,16 @@ export function createSectionCanvas(container, { onView, onPick }) {
     ctx.lineTo(x2, y2);
     ctx.stroke();
     ctx.setLineDash([]);
+  }
+
+  /** A line that fades away toward its far end. */
+  function fadeLine(x1, y1, x2, y2, color, width) {
+    const parts = 12;
+    for (let i = 0; i < parts; i++) {
+      ctx.globalAlpha = 1 - (i / parts) * 0.92;
+      line(x1 + ((x2 - x1) * i) / parts, y1 + ((y2 - y1) * i) / parts, x1 + ((x2 - x1) * (i + 1)) / parts, y1 + ((y2 - y1) * (i + 1)) / parts, color, width);
+    }
+    ctx.globalAlpha = 1;
   }
 
   function polygon(points, color) {
@@ -243,7 +256,110 @@ export function createSectionCanvas(container, { onView, onPick }) {
       if (wet >= 0) text('Water', sampleX(wet), seaY + 9, { align: 'center', halo: true });
     }
 
-    if (boundary) {
+    const shape_ = model.slab ? plateShape(model.slab.points) : null;
+    if (shape_) {
+      // A plate sinking beneath the cut: a thick teal slab running from the seafloor down into the earth.
+      const { down, ordered, trench } = shape_;
+      const thick = Math.max(10, Math.min(40, home.depth * 0.18));
+      const farEdge = down > 0 ? view.x0 - 50 : view.x1 + 50;
+      const steps = 24;
+      const flatX = Array.from({ length: steps + 1 }, (_, i) => farEdge + ((trench - farEdge) * i) / steps);
+      const flatTop = flatX.map((v) => [x(v), surfaceAt(v)]);
+      const flatBottom = flatTop.map(([px, py]) => [px, py + thick * perKmDown * k]);
+      const slabTop = ordered.map(([px, pd]) => [x(px), yDepth(pd)]);
+      const slabBottom = ordered.map(([px, pd], i) => {
+        const before = ordered[Math.max(0, i - 1)];
+        const after = ordered[Math.min(ordered.length - 1, i + 1)];
+        const [tx, td] = [after[0] - before[0], after[1] - before[1]];
+        const length = Math.hypot(tx, td) || 1;
+        const [nx, nd] = down > 0 ? [-td / length, tx / length] : [td / length, -tx / length];
+        return [x(px + nx * thick), yDepth(pd + nd * thick)];
+      });
+      const body = [...flatTop, ...slabTop];
+      const underside = [...flatBottom, ...slabBottom];
+      const teal = 'hsl(190 55% 44%)';
+      const tealEdge = 'hsl(195 65% 22%)';
+      ctx.globalAlpha = 0.95;
+      polygon([...body, ...[...underside].reverse()], teal);
+      ctx.globalAlpha = 1;
+      for (const edge of [body, underside]) {
+        ctx.strokeStyle = tealEdge;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        edge.forEach(([px, py], i) => ctx[i ? 'lineTo' : 'moveTo'](px, py));
+        ctx.stroke();
+      }
+      const bigArrow = (px, py, dx, dy) => {
+        const length = Math.hypot(dx, dy) || 1;
+        const [ux, uy] = [dx / length, dy / length];
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(Math.atan2(uy, ux));
+        ctx.beginPath();
+        ctx.moveTo(-length / 2, -5);
+        ctx.lineTo(length / 2 - 12, -5);
+        ctx.lineTo(length / 2 - 12, -11);
+        ctx.lineTo(length / 2 + 6, 0);
+        ctx.lineTo(length / 2 - 12, 11);
+        ctx.lineTo(length / 2 - 12, 5);
+        ctx.lineTo(-length / 2, 5);
+        ctx.closePath();
+        ctx.fillStyle = '#fff';
+        ctx.strokeStyle = tealEdge;
+        ctx.lineWidth = 1.5;
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      };
+      const label = (value, px, py, color = '#fff') => {
+        ctx.font = `700 ${FONT}`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = tealEdge;
+        ctx.strokeText(value, px, py);
+        ctx.fillStyle = color;
+        ctx.fillText(value, px, py);
+      };
+      const names = model.plates?.left && model.plates?.right ? (down > 0 ? [model.plates.left, model.plates.right] : [model.plates.right, model.plates.left]) : [null, null];
+      const sinkName = names[0] ? `${names[0]} Plate` : 'The sinking plate';
+      // The plate before it dives, with its name and an arrow showing where it is heading.
+      const flatMid = flatTop[Math.floor(steps * 0.45)];
+      if (flatMid[0] > area.left + 50 && flatMid[0] < area.right - 50) {
+        label(sinkName, flatMid[0], flatMid[1] + (thick * perKmDown * k) / 2 + 12);
+        bigArrow(flatMid[0], flatMid[1] + (thick * perKmDown * k) / 2 - 8, down * 46, 0);
+      }
+      // The same plate partway down.
+      const mid = Math.floor(ordered.length * 0.4);
+      const [midTop, midBottom] = [slabTop[mid], slabBottom[mid]];
+      const [after, before] = [slabTop[Math.min(slabTop.length - 1, mid + 2)], slabTop[Math.max(0, mid - 2)]];
+      const [centerX, centerY] = [(midTop[0] + midBottom[0]) / 2, (midTop[1] + midBottom[1]) / 2];
+      if (centerX > area.left + 20 && centerX < area.right - 20 && centerY > area.top && centerY < area.bottom) {
+        bigArrow(centerX, centerY, (after[0] - before[0]) * 3 || 1, (after[1] - before[1]) * 3 || 1);
+      }
+      // The plate it dives under, pushing the other way.
+      const landX = trench + down * Math.max(30, Math.abs(view.x1 - view.x0) * 0.16);
+      const landDepth = Math.max(4, thick * 0.35);
+      if (x(landX) > area.left + 50 && x(landX) < area.right - 50) {
+        const px = x(landX);
+        const py = Math.max(yDepth(landDepth), surfaceAt(landX) + 26);
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(area.left, area.top, plotW, plotH);
+        ctx.clip();
+        bigArrow(px, py, -down * 46, 0);
+        ctx.restore();
+        text(names[1] ? `${names[1]} Plate` : 'The plate on top', px, py + 26, { align: 'center', halo: true, bold: true });
+      }
+      // Where the two plates collide.
+      const meet = x(trench);
+      if (meet > area.left + 10 && meet < area.right - 10) {
+        line(meet, area.top + 20, meet, surfaceAt(trench), ink, 2, [6, 4]);
+        text('Plates collide here', meet <= x(0) ? Math.max(area.left + 130, meet - 6) : Math.min(area.right - 130, meet + 6), area.top + 10, { align: meet <= x(0) ? 'right' : 'left', halo: true, bold: true });
+      }
+    }
+
+    if (boundary && !shape_) {
       const below = boundary.slice(1);
       for (let i = 1; i < below.length; i++) line(...below[i - 1], ...below[i], ink, 1, [2, 4]);
     }
@@ -257,7 +373,7 @@ export function createSectionCanvas(container, { onView, onPick }) {
         const weight = hit.focus ? 2.5 : 1;
         if (lean) {
           const top = hit.shape.upper ?? 0;
-          const bottom = hit.shape.lowerBest ?? top + (home.depth - top) * 0.35;
+          const bottom = hit.shape.lowerBest ?? Math.min(TYPICAL_FAULT_KM, top + (home.depth - top) * 0.35);
           const at = (depth) => x(v + lean.side * offsetAtDepth(depth, lean.apparent(hit.shape.dipBest)));
           if (top > 0) line(x(v), surfaceAt(v), at(top), yDepth(top), faultColor, weight, [2, 3]);
           line(at(top), top > 0 ? yDepth(top) : surfaceAt(v), at(bottom), yDepth(bottom), faultColor, 1.5 * weight, hit.shape.lowerBest === null ? [6, 5] : []);
@@ -287,7 +403,7 @@ export function createSectionCanvas(container, { onView, onPick }) {
         const top = shape.upper ?? 0;
         const known = shape.lowerBest !== null;
         // An unrecorded bottom runs off the picture, dashed.
-        const bottom = known ? shape.lowerBest : Math.max(home.depth, view.depth);
+        const bottom = known ? shape.lowerBest : Math.min(TYPICAL_FAULT_KM, Math.max(home.depth, view.depth));
         const at = (depth, dip = shape.dipBest) => x(lean.side * offsetAtDepth(depth, lean.apparent(dip)));
         const { min, max } = shape.dip ?? {};
         if (known && !shape.vertical && Number.isFinite(min) && Number.isFinite(max) && min !== max) {
@@ -297,15 +413,18 @@ export function createSectionCanvas(container, { onView, onPick }) {
         }
         const startY = top > 0 ? yDepth(top) : surface;
         if (top > 0) line(x0, surface, at(top), startY, faultColor, 2, [4, 4]);
-        line(at(top), startY, at(bottom), yDepth(bottom), faultColor, 5, known ? [] : [10, 7]);
+        if (known) line(at(top), startY, at(bottom), yDepth(bottom), faultColor, 4);
+        else fadeLine(at(top), startY, at(bottom), yDepth(bottom), faultColor, 4);
         targets.push({ x1: at(top), y1: startY, x2: at(bottom), y2: yDepth(bottom), selected: true });
         if (known) line(at(bottom) - 9, yDepth(bottom), at(bottom) + 9, yDepth(bottom), faultColor, 2);
 
-        const middle = top + ((known ? bottom : home.depth) - top) * 0.55;
+        const middle = top + (bottom - top) * 0.55;
         const mx = at(middle);
         const my = yDepth(middle);
         const sense = slipSense(fault.slip_type);
-        if (sense.vertical && !shape.vertical) {
+        // In a big picture of a sinking plate the fault is small, so its movement arrows and words are left to the side panel.
+        const crowded = Boolean(shape_);
+        if (sense.vertical && !shape.vertical && !crowded) {
           const dx = at(bottom) - at(top);
           const dy = yDepth(bottom) - startY;
           const length = 24 / (Math.hypot(dx, dy) || 1);
@@ -319,12 +438,12 @@ export function createSectionCanvas(container, { onView, onPick }) {
             { sx: mx - lean.side * 14, sy: my + 12, radius: 13, help: [normal ? SYMBOLS.lowerUp : SYMBOLS.lowerDown] },
           );
         }
-        if (sense.vertical && !shape.vertical && simple) {
+        if (sense.vertical && !shape.vertical && simple && !crowded) {
           const normal = sense.vertical === 'normal';
           text(normal ? 'moves down' : 'moves up', mx + lean.side * 30, my - 24, { align: lean.side > 0 ? 'left' : 'right', halo: true });
           text(normal ? 'moves up' : 'moves down', mx - lean.side * 30, my + 24, { align: lean.side > 0 ? 'right' : 'left', halo: true });
         }
-        if (sense.lateral) {
+        if (sense.lateral && !crowded) {
           const rightLateral = sense.lateral === 'right';
           const spread = sense.vertical ? 44 : 20;
           if (simple) {
@@ -344,13 +463,13 @@ export function createSectionCanvas(container, { onView, onPick }) {
             { sx: mx + spread, sy: my, radius: 10, help: [rightLateral ? SYMBOLS.toward : SYMBOLS.away], together },
           );
         }
-        const tag = known ? bottom : home.depth * 0.93;
+        const tag = bottom;
         const narrow = plotW < 420;
         const reach = known
           ? `${narrow ? 'Reaches' : 'Fault reaches about'} ${distanceText(shape.lowerBest, unit)} ${narrow ? 'down' : 'deep'}`
-          : narrow ? 'Depth unknown' : 'How deep the fault goes is unknown';
+          : narrow || model.slab ? 'Bottom depth unknown' : 'How deep the fault goes is unknown';
         const caption = simple ? reach : `${shape.vertical ? 'vertical' : `dips ${Math.round(shape.dipBest)}°`}${known ? ` to ${+shape.lowerBest.toFixed(1)} km` : ', bottom depth unknown'}`;
-        const captionX = at(tag) + 12;
+        const captionX = model.slab ? at(tag) - 12 - ctx.measureText(caption).width : at(tag) + 12;
         ctx.font = FONT;
         // Two lines where one would run off a narrow picture.
         const words = caption.split(' ');
@@ -364,7 +483,7 @@ export function createSectionCanvas(container, { onView, onPick }) {
         targets.push({ x1: x0, y1: surface, x2: x0, y2: floor, selected: true });
       }
       polygon([[x0, surface], [x0 - 6, surface - 11], [x0 + 6, surface - 11]], faultColor);
-      text(model.name, x0, surface - 15, { align: 'center', baseline: 'bottom', halo: true, bold: true });
+      text(model.name, x0, Math.max(area.top + (shape_ ? 38 : 14), surface - 15), { align: 'center', baseline: 'bottom', halo: true, bold: true });
       }
     }
 
@@ -443,7 +562,7 @@ export function createSectionCanvas(container, { onView, onPick }) {
     if (elevation === null) text('Terrain and water depth are unavailable.', area.left + plotW / 2, TOP - 12, { align: 'center', color: muted });
 
     // Plate names, for whichever sides are in view.
-    if (plates) {
+    if (plates && !model.slab) {
       const y = area.top + 6;
       const middleX = area.left + 44;
       if (boundary) {
@@ -453,6 +572,19 @@ export function createSectionCanvas(container, { onView, onPick }) {
       } else if (plates.only) {
         text(`All on the ${plates.only} Plate`, middleX, y, { halo: true, bold: true });
       }
+    }
+    if (simple && shape_) {
+      // A key: what a plate is, and what a fault is.
+      const keyX = area.left + 12;
+      const keyY = area.bottom - 40;
+      ctx.save();
+      ctx.globalAlpha = 0.9;
+      polygon([[keyX, keyY - 6], [keyX + 20, keyY - 6], [keyX + 20, keyY + 6], [keyX, keyY + 6]], 'hsl(190 55% 44%)');
+      ctx.globalAlpha = 1;
+      text("Plate: a giant slab of Earth's shell", keyX + 28, keyY, { halo: true });
+      line(keyX, keyY + 22, keyX + 20, keyY + 22, faultColor, 3);
+      text('Fault: a crack inside a plate', keyX + 28, keyY + 22, { halo: true });
+      ctx.restore();
     }
     canvas.setAttribute('aria-label', `Cut across ${model.name} with ${shown} earthquakes in view. Arrow keys pan, plus and minus zoom.`);
     onView({ ...view, shown, onPlane });

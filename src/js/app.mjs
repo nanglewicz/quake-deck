@@ -1,6 +1,6 @@
 import {
   MAX_EVENTS, KM_PER_MILE, timeWindows, unionWindow, inWindow, parseMagnitude, buildQueryUrl,
-  parseQuakes, distanceKm, normalizePostalCode, depthClass, localDate, localDateHour, parseHome, parsePoint, QUERY_URL,
+  parseQuakes, buildEmscUrl, parseEmsc, mergeQuakes, distanceKm, normalizePostalCode, depthClass, localDate, localDateHour, parseHome, parsePoint, QUERY_URL,
 } from './core.mjs';
 import { el, magText, shortTime, fullTime, anySignal, dataUrl } from './format.mjs';
 import { isDark, setTheme, onThemeChange } from './theme.mjs';
@@ -13,6 +13,7 @@ import { createSection } from './section.mjs';
 import { MAJOR_FAULTS, findMajorFault, searchBox } from './major-faults.mjs';
 import { nearestFault, lonDelta } from './section-core.mjs';
 import { createResizer } from './resize.mjs';
+import { loadSlabs } from './extra-data.mjs';
 
 const LIST_LIMIT = 1000;
 const REFRESH_MS = 60e3;
@@ -57,7 +58,7 @@ var section = createSection({
     note: $('section-note'), pickButton: $('depth-view'), faultsToggle: $('faults'), hint: $('pick-hint'),
     views: $('section-views'),
     trueScale: $('section-true'), closeButton: $('section-close'), exaggeration: $('section-tall'),
-    surfaceToggle: $('section-surface'), detailsToggle: $('section-details'),
+    surfaceToggle: $('section-surface'), slabToggle: $('section-slab'), slabLabel: $('section-slab-label'), detailsToggle: $('section-details'),
   },
 });
 
@@ -87,6 +88,7 @@ function readFilters() {
       radius: Number($('radius').value),
       unit: $('unit').value,
     },
+    source: $('source').value,
     magnitude: {
       enabled: $('mag-min').value !== '' || $('mag-max').value !== '',
       min: $('mag-min').value,
@@ -279,9 +281,21 @@ async function search({ background = false } = {}) {
   setStatus('Loading earthquakes…');
   try {
     const area = (await faultArea(filters.fault)) ?? (await lookupArea(filters.postal, signal));
-    const res = await fetch(buildQueryUrl({ window: unionWindow(windows), magnitude, area }), { signal });
+    const search_ = { window: unionWindow(windows), magnitude, area };
+    // EMSC is a bonus: if it cannot be reached, the USGS list is still shown.
+    const emscRequest = filters.source === 'usgs' ? null : fetch(buildEmscUrl(search_), { signal }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))).then(parseEmsc);
+    emscRequest?.catch(() => {});
+    const res = await fetch(buildQueryUrl(search_), { signal });
     if (!res.ok) throw new Error(`USGS request failed (HTTP ${res.status}).`);
-    const received = parseQuakes(await res.json());
+    const usgs = parseQuakes(await res.json());
+    let emsc = [];
+    let emscFailed = false;
+    try {
+      emsc = (await emscRequest) ?? [];
+    } catch {
+      emscFailed = !signal.aborted;
+    }
+    const received = emsc.length ? mergeQuakes(usgs, emsc) : usgs;
     let quakes = received;
     if (area?.features) quakes = nearFault(received, area);
     else if (area) for (const q of quakes) q.distanceKm = distanceKm(area, q);
@@ -292,6 +306,8 @@ async function search({ background = false } = {}) {
     if (!quakes.some((q) => q.id === state.selected)) state.selected = null;
     map.setArea(area);
     activity.show(area, filters.postal.unit, !background);
+    // The plate depth data adds a line to earthquake cards once it has arrived.
+    loadSlabs().catch(() => {});
     render();
     if (!background) {
       // A hidden map has no size, so framing waits until it is shown.
@@ -300,6 +316,7 @@ async function search({ background = false } = {}) {
     }
     const parts = [`Updated ${new Date().toLocaleTimeString()}`];
     if (area) parts.push(area.features ? `within ${area.distance} of the ${area.label}` : `centered on ${area.label}`);
+    if (emscFailed) parts.push('EMSC could not be reached, so only USGS reports are shown');
     if (received.length >= MAX_EVENTS) parts.push(`showing only the newest ${MAX_EVENTS.toLocaleString()}; narrow the search`);
     setStatus(parts.join(' · '));
   } catch (err) {
@@ -367,7 +384,7 @@ function renderList(quakes) {
     button.dataset.id = q.id;
     button.title = fullTime(q.time);
     button.setAttribute('aria-pressed', String(q.id === state.selected));
-    const details = [shortTime(q.time), q.depth === null ? null : `${q.depth.toFixed(0)} km deep`];
+    const details = [shortTime(q.time), q.depth === null ? null : `${q.depth.toFixed(0)} km deep`, q.source === 'EMSC' ? 'via EMSC' : null];
     if (q.distanceKm !== undefined) {
       const d = state.unit === 'mi' ? q.distanceKm / KM_PER_MILE : q.distanceKm;
       details.push(`${d.toFixed(0)} ${state.unit} away`);
@@ -444,14 +461,24 @@ function select(id, source) {
   else chart.select(id);
 }
 
+/** Map, Timeline and (on a phone) List are views: exactly one is selected. */
+function syncTabs() {
+  const listOpen = document.body.classList.contains('show-list');
+  for (const tab of document.querySelectorAll('[role="tab"]')) {
+    const on = tab.id === 'show-list' ? listOpen : tab.dataset.view === state.view && !listOpen;
+    tab.setAttribute('aria-selected', String(on));
+  }
+  // The map's own controls have nothing to do with the list.
+  document.querySelector('.layer-controls').hidden = listOpen;
+}
+
 function setView(view) {
   state.view = view;
-  for (const tab of document.querySelectorAll('[role="tab"]')) {
-    tab.setAttribute('aria-selected', String(tab.dataset.view === view));
-  }
+  syncTabs();
   $('map').hidden = view !== 'map';
   $('chart').hidden = view !== 'chart';
   $('faults-control').hidden = view !== 'map';
+  $('layers-control').hidden = view !== 'map';
   $('playbar').hidden = view !== 'map';
   $('depth-view').hidden = view !== 'map';
   player.stop();
@@ -540,12 +567,40 @@ $('faults').addEventListener('change', async (e) => {
     setStatus(err.message, true);
   }
 });
+// Optional layers, read from their data files the first time they are switched on.
+for (const [id, key, load, apply] of [
+  ['slabs', 'slabs-key', loadSlabs, (data, on) => map.showSlabs(data, on)],
+]) {
+  $(id).addEventListener('change', async (e) => {
+    $(key).hidden = !e.target.checked;
+    try {
+      apply(await load(), e.target.checked);
+    } catch (err) {
+      e.target.checked = false;
+      $(key).hidden = true;
+      setStatus(err.message, true);
+    }
+  });
+}
 $('sort').addEventListener('change', () => renderList(visibleQuakes()));
 $('list').addEventListener('click', (e) => {
   const button = e.target.closest('.quake');
   if (button) select(button.dataset.id, 'list');
 });
-for (const tab of document.querySelectorAll('[role="tab"]')) tab.addEventListener('click', () => setView(tab.dataset.view));
+for (const tab of document.querySelectorAll('[role="tab"][data-view]')) {
+  tab.addEventListener('click', () => {
+    closePanel('show-list');
+    setView(tab.dataset.view);
+  });
+}
+// On a phone the list is a third view, shown below the tabs.
+$('show-list').addEventListener('click', () => {
+  document.body.classList.add('show-list');
+  syncTabs();
+  document.documentElement.style.setProperty('--viewbar-h', `${document.querySelector('.viewbar').offsetHeight}px`);
+  map.resize();
+  frameWhenShown();
+});
 setInterval(() => {
   // Auto-refresh waits while a replay is open, so it is not interrupted.
   if ($('auto').checked && !player.active && !document.body.classList.contains('loading')) search({ background: true });
@@ -557,7 +612,7 @@ $('dark').addEventListener('change', (e) => setTheme(e.target.checked ? 'dark' :
 syncDarkToggle();
 
 // Phones show one thing at a time: these buttons open the filters, the list and fault details.
-for (const [button, name] of [['show-filters', 'show-filters'], ['show-list', 'show-list'], ['show-details', 'show-details']]) {
+for (const [button, name] of [['show-filters', 'show-filters'], ['show-details', 'show-details']]) {
   $(button).addEventListener('click', () => {
     const on = document.body.classList.toggle(name);
     $(button).setAttribute('aria-pressed', String(on));
@@ -567,11 +622,47 @@ for (const [button, name] of [['show-filters', 'show-filters'], ['show-list', 's
 }
 function closePanel(name) {
   document.body.classList.remove(name);
-  $(name).setAttribute('aria-pressed', 'false');
+  if (name !== 'show-list') $(name).setAttribute('aria-pressed', 'false');
+  syncTabs();
   frameWhenShown();
 }
 $('filters').addEventListener('submit', () => closePanel('show-filters'));
 $('filters-hide').addEventListener('click', () => closePanel('show-filters'));
+
+/** Pulling the list down from its top searches again, like pull-to-refresh. */
+{
+  const list = $('list');
+  const pull = $('pull');
+  const NEEDED = 70;
+  let from = null;
+  const settle = (height = 0) => {
+    pull.classList.add('settling');
+    pull.style.height = `${height}px`;
+  };
+  list.addEventListener('touchstart', (event) => {
+    from = event.touches.length === 1 && list.scrollTop === 0 ? event.touches[0].clientY : null;
+    pull.classList.remove('settling');
+  }, { passive: true });
+  list.addEventListener('touchmove', (event) => {
+    if (from === null) return;
+    const down = event.touches[0].clientY - from;
+    if (down <= 0 || list.scrollTop > 0) return settle();
+    pull.style.height = `${Math.min(56, down * 0.5)}px`;
+    pull.textContent = down >= NEEDED ? 'Release to refresh' : 'Pull down to refresh';
+  }, { passive: true });
+  const release = (event) => {
+    if (from === null) return;
+    const down = (event.changedTouches?.[0]?.clientY ?? from) - from;
+    from = null;
+    if (down >= NEEDED && !document.body.classList.contains('loading')) {
+      pull.textContent = 'Refreshing…';
+      settle(32);
+      search({ background: true }).finally(() => settle());
+    } else settle();
+  };
+  list.addEventListener('touchend', release, { passive: true });
+  list.addEventListener('touchcancel', release, { passive: true });
+}
 
 /** Whether a swipe that began on el would scroll something inside the panel instead of closing it. */
 function scrollsDown(el, panel) {
@@ -605,8 +696,6 @@ function swipeUpToClose(panel, name) {
   panel.addEventListener('touchcancel', () => (start = null), { passive: true });
 }
 swipeUpToClose($('filters'), 'show-filters');
-swipeUpToClose(document.querySelector('aside'), 'show-list');
-document.querySelector('aside .sheet-handle').addEventListener('click', () => closePanel('show-list'));
 
 /** Frames a search that finished while the map was covered. */
 function frameWhenShown() {

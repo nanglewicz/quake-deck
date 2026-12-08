@@ -168,3 +168,40 @@ test('axis ticks', () => {
     assert.ok(ticks.every((t, i) => i === 0 || t > ticks[i - 1]));
   }
 });
+
+import { buildEmscUrl, parseEmsc, mergeQuakes, titleCase } from '../src/js/core.mjs';
+
+test('EMSC search keeps the area, size and times, with the radius in degrees', () => {
+  const url = new URL(buildEmscUrl({
+    window: { start: Date.UTC(2026, 0, 1), end: null },
+    magnitude: { min: 2, max: null },
+    area: { lat: 37, lon: -120, radiusKm: 111.195 },
+  }));
+  assert.equal(url.searchParams.get('minmag'), '2');
+  assert.equal(url.searchParams.get('maxradius'), '1');
+  assert.equal(url.searchParams.get('lat'), '37');
+  assert.equal(url.searchParams.has('maxmag'), false);
+});
+
+test('EMSC events become quakes marked with their source, and only real earthquakes are kept', () => {
+  const quakes = parseEmsc({ features: [
+    { id: 'a', properties: { unid: '20261207_1', source_id: '99', evtype: 'ke', lat: 8.2, lon: -81.9, depth: 2, mag: 4.5, flynn_region: 'SOUTHERN COSTA RICA', time: '2026-12-07T22:45:48.0Z' } },
+    { id: 'b', properties: { unid: '20261207_2', source_id: '98', evtype: 'ex', lat: 1, lon: 1, depth: 0, mag: 3, flynn_region: 'X', time: '2026-12-07T22:45:48.0Z' } },
+  ] });
+  assert.equal(quakes.length, 1);
+  assert.equal(quakes[0].source, 'EMSC');
+  assert.equal(quakes[0].place, 'Southern Costa Rica');
+  assert.equal(quakes[0].id, 'emsc:20261207_1');
+  assert.equal(quakes[0].time, Date.UTC(2026, 11, 7, 22, 45, 48));
+  assert.equal(titleCase('NEAR COAST OF PERU'), 'Near Coast Of Peru');
+});
+
+test('an EMSC event matching a USGS one is dropped, a different one is kept', () => {
+  const usgs = [{ id: 'u1', time: 1_000_000, lat: 10, lon: 10, mag: 4.4 }];
+  const emsc = [
+    { id: 'emsc:1', time: 1_020_000, lat: 10.2, lon: 10.1, mag: 4.5 },
+    { id: 'emsc:2', time: 1_020_000, lat: 40, lon: 10, mag: 4.5 },
+    { id: 'emsc:3', time: 5_000_000, lat: 10, lon: 10, mag: 4.4 },
+  ];
+  assert.deepEqual(mergeQuakes(usgs, emsc).map((q) => q.id), ['u1', 'emsc:2', 'emsc:3']);
+});

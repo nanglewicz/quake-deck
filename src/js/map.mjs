@@ -4,12 +4,15 @@ import { cssVar, depthColors, dataUrl } from './format.mjs';
 import { quakeCard } from './quake-card.mjs';
 import { nameSegments } from './major-faults.mjs';
 import { isDark, onThemeChange } from './theme.mjs';
+import { slabColor, mapContours, distanceToLine, slabCard } from './slab.mjs';
+const SLAB_LABEL_ZOOM = 4;
 
 const ESRI = 'https://server.arcgisonline.com/ArcGIS/rest/services/Canvas';
 
 export function createMap(container, { onSelect, context }) {
   const map = L.map(container, { worldCopyJump: true, minZoom: 2, preferCanvas: true }).setView([20, 0], 2);
   map.createPane('faults').style.zIndex = 350;
+  map.createPane('plates').style.zIndex = 340;
   map.createPane('labels').style.zIndex = 360;
   map.getPane('labels').style.pointerEvents = 'none';
 
@@ -122,6 +125,49 @@ export function createMap(container, { onSelect, context }) {
     for (const [id, { marker, quake }] of markers) marker.setStyle({ ...style(quake, id === selected), ...look });
   });
 
+  // Optional layer: plate depth lines. A click on one opens a plain-language card.
+  const extra = { slabs: null }; // { data, layer }
+  const shown = (name) => extra[name] && map.hasLayer(extra[name].layer);
+  map.on('click', (e) => {
+    if (container.classList.contains('picking')) return;
+    const lat = e.latlng.lat;
+    const at = { lat, lon: ((e.latlng.lng + 540) % 360) - 180 };
+    // Within about 12 screen pixels of a line counts as a click on it.
+    const reachKm = (12 * 40075 * Math.cos((lat * Math.PI) / 180)) / (256 * 2 ** map.getZoom());
+    let content = null;
+    if (shown('slabs')) {
+      let best = null;
+      for (const line of mapContours(extra.slabs.data)) {
+        const km = distanceToLine(line[2], at);
+        if (km <= reachKm && (!best || km < best.km)) best = { line, km };
+      }
+      if (best) content = slabCard(extra.slabs.data, best.line);
+    }
+    if (content) L.popup({ maxWidth: 280, autoPanPadding: [12, 12] }).setLatLng(e.latlng).setContent(content).openOn(map);
+  });
+  function setExtra(name, data, show, build) {
+    if (!show) {
+      extra[name]?.layer.remove();
+      extra[name]?.labels?.remove();
+      return;
+    }
+    if (extra[name]?.data !== data) {
+      extra[name]?.layer.remove();
+      extra[name]?.labels?.remove();
+      extra[name] = { data, ...build(data) };
+    }
+    extra[name].layer.addTo(map);
+    syncLabels();
+  }
+  /** Depth labels sit on the plate lines, but only once zoomed in far enough to read them. */
+  function syncLabels() {
+    const labels = extra.slabs?.labels;
+    if (!labels) return;
+    if (shown('slabs') && map.getZoom() >= SLAB_LABEL_ZOOM) labels.addTo(map);
+    else labels.remove();
+  }
+  map.on('zoomend', syncLabels);
+
   /** Traces as map coordinates, continuous across the date line. */
   const faultPaths = (area) => area.features.map((f) =>
     f.geometry.coordinates.map(([lon, lat]) => [lat, area.box.reference + ((((lon - area.box.reference + 540) % 360) + 360) % 360) - 180]));
@@ -136,6 +182,26 @@ export function createMap(container, { onSelect, context }) {
     },
     plateData,
     motionData,
+    /** Shows or hides how deep sinking plates are, as contour lines. */
+    showSlabs: (slabs, show) => setExtra('slabs', slabs, show, (data) => {
+      const renderer = L.canvas({ pane: 'plates' });
+      const lines = [];
+      const labels = [];
+      for (const [, depth, flat] of mapContours(data)) {
+        const points = [];
+        for (let i = 0; i < flat.length; i += 2) points.push([flat[i + 1], flat[i]]);
+        lines.push(L.polyline(points, { pane: 'plates', renderer, interactive: false, color: slabColor(depth), weight: 2.5, opacity: 0.95 }));
+        // One label near the middle of each longer line.
+        if (points.length >= 10) {
+          const [lat, lon] = points[Math.floor(points.length / 2)];
+          labels.push(L.marker([lat, lon], {
+            interactive: false, keyboard: false, pane: 'labels',
+            icon: L.divIcon({ className: 'slab-label', html: `<span style="color:${slabColor(depth)}">${depth} km</span>`, iconSize: [60, 20] }),
+          }));
+        }
+      }
+      return { layer: L.layerGroup(lines), labels: L.layerGroup(labels) };
+    }),
     faultsVisible: () => faultsWanted,
     // Hooks for the replay overlay.
     container,

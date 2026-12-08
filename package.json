@@ -7,7 +7,7 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "faults": "node scripts/fetch-faults.js",
+    "faults": "node scripts/fetch-faults.js && node scripts/fetch-extra.js",
     "test": "node --test",
     "smoke": "electron scripts/smoke.js",
     "icons": "electron scripts/make-icons.js",

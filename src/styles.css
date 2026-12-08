@@ -10,6 +10,8 @@
   --selected: #e3effc;
   --error: #b32d2e;
   --fault: #d9531e;
+  --pick: #7c3aed;
+  --boundary: #be123c;
   --water: #cfe5f7;
   --land: #ded5c4;
   --land-2: #cbbd9f;
@@ -30,6 +32,8 @@
     --selected: #1d3250;
     --error: #eb6263;
     --fault: #f47230;
+    --pick: #a78bfa;
+    --boundary: #fb7185;
     --water: #17324a;
     --land: #3d362a;
     --land-2: #544834;
@@ -102,6 +106,8 @@ aside.collapsed { width: 44px; }
 aside.collapsed header { justify-content: center; padding: 10px 4px; }
 aside.collapsed header > div, aside.collapsed #sort, aside.collapsed #list { display: none; }
 h1 { font-size: 16px; margin: 0; }
+#pull { flex: none; height: 0; overflow: hidden; display: grid; place-items: center; background: var(--plane); color: var(--muted); font-size: 12px; }
+#pull.settling { transition: height 0.2s; }
 #list { list-style: none; margin: 0; padding: 0; overflow-y: auto; overscroll-behavior: contain; flex: 1; }
 .quake {
   display: flex;
@@ -131,11 +137,25 @@ h1 { font-size: 16px; margin: 0; }
 [role="tablist"] { display: flex; }
 [role="tab"] { border-radius: 0; padding: 4px 16px; }
 [role="tab"]:first-child { border-radius: 4px 0 0 4px; }
-[role="tab"]:last-child { border-radius: 0 4px 4px 0; border-left: 0; }
+[role="tab"]:not(:first-child) { border-left: 0; }
+[role="tab"][data-view="chart"] { border-radius: 0 4px 4px 0; }
+/* The list is a third view on a phone; on a wider screen it is always beside the map. */
+#show-list { display: none; }
 [role="tab"][aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
 .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; color: var(--muted); }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }
-#faults-control { margin-left: auto; }
+/* Fault lines and More layers stay together, on the right of the view bar. */
+.layer-controls { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.layers { position: relative; }
+.layers summary { cursor: pointer; padding: 3px 10px; border: 1px solid var(--axis); border-radius: 4px; background: var(--surface); list-style: none; user-select: none; }
+.layers summary::-webkit-details-marker { display: none; }
+.layers summary::after { content: ' ▾'; color: var(--muted); }
+.layers[open] summary::after { content: ' ▴'; }
+.layers-panel { position: absolute; z-index: 1200; right: 0; top: calc(100% + 4px); width: 270px; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; background: var(--surface); border: 1px solid var(--axis); border-radius: 8px; box-shadow: 0 4px 16px rgb(0 0 0 / 0.25); }
+.layers-panel p { margin: 0; font-size: 12px; }
+.layer-key { display: flex; flex-direction: column; gap: 3px; margin: -2px 0 2px 24px; font-size: 12px; color: var(--muted); }
+.layer-key .ends { display: flex; justify-content: space-between; }
+.swatch { display: inline-block; width: 14px; height: 3px; margin-right: 6px; vertical-align: middle; border-radius: 2px; }
 .fault-key { display: inline-block; width: 16px; height: 2px; background: var(--fault); }
 
 .stage { position: relative; flex: 1 1 0; min-height: 100px; }
@@ -160,8 +180,6 @@ h1 { font-size: 16px; margin: 0; }
 .replay-clock strong { font-size: 16px; }
 
 #depth-view[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
-#depth-view { margin-left: auto; }
-#depth-view + #faults-control { margin-left: 0; }
 #pick-hint {
   position: absolute;
   top: 10px;
@@ -406,12 +424,14 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 4px 
   aside, aside.collapsed { display: none; width: 100%; }
   /* A small bar shows that a panel over the map can be swiped up to close. */
   .sheet-handle { display: grid; place-items: center; flex: none; height: 28px; background: var(--surface); }
-  aside .sheet-handle { border-top: 1px solid var(--grid); }
   .sheet-handle::after { content: ''; width: 48px; height: 5px; border-radius: 3px; background: var(--muted); opacity: 0.6; }
   .actions .sheet-handle { order: 9; flex-basis: 100%; margin-bottom: -6px; }
   [data-swipe-close] { touch-action: none; }
   body:not(.show-filters) .actions .sheet-handle { display: none; }
-  body.show-list aside { display: flex; position: absolute; inset: 0; z-index: 1100; }
+  /* The list fills the space below the view tabs, so Map, Timeline and List stay in reach. */
+  #show-list { display: block; border-radius: 0 4px 4px 0; }
+  [role="tab"][data-view="chart"] { border-radius: 0; }
+  body.show-list aside { display: flex; position: absolute; top: var(--viewbar-h, 0px); left: 0; right: 0; bottom: 0; z-index: 1100; }
   #list-toggle { display: none; }
   aside.collapsed header > div, aside.collapsed #sort { display: block; }
   aside.collapsed #list { display: block; }
@@ -420,7 +440,7 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 4px 
   .legend { display: none; }
   [role="tab"] { padding: 4px 12px; }
   #depth-view { margin-left: 0; }
-  #faults-control { margin-left: auto; }
+  .layer-controls { margin-left: auto; }
 
   #section { flex-basis: 62%; min-height: 220px; }
   #section-resize { height: 18px; }
@@ -531,3 +551,16 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 4px 
 @keyframes latest-pulse { 0% { transform: scale(0.8); opacity: 1; } 100% { transform: scale(1.35); opacity: 0.15; } }
 @media (prefers-reduced-motion: reduce) { .latest-ring span { animation: none; } }
 .latest-tag { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 600; vertical-align: 1px; }
+
+/* The fault card on the map: short, with the rest in a disclosure. */
+.popup .when { font-weight: 600; margin: 6px 0 0; }
+.popup .when:empty { display: none; }
+.popup .more-facts { margin-top: 8px; }
+.popup .more-facts summary { cursor: pointer; color: var(--accent); }
+
+/* Depth labels on the plate lines, shown once the map is zoomed in. */
+.slab-label { display: grid; place-items: center; }
+.slab-label span { padding: 1px 6px; border: 1.5px solid currentColor; border-radius: 999px; background: var(--surface); font-size: 11px; font-weight: 600; white-space: nowrap; }
+
+/* The sentence about a sinking plate at the top of the fault list. */
+.plate-note { margin: 8px 0; padding: 8px 10px; border-left: 4px solid hsl(190 55% 44%); background: var(--plane); border-radius: 0 6px 6px 0; }

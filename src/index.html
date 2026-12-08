@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="description" content="Recent earthquakes on a map, a timeline and beneath the ground.">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://server.arcgisonline.com; connect-src 'self' https://earthquake.usgs.gov https://api.zippopotam.us https://gis.ngdc.noaa.gov">
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://server.arcgisonline.com; connect-src 'self' https://earthquake.usgs.gov https://www.seismicportal.eu https://api.zippopotam.us https://gis.ngdc.noaa.gov">
   <title>Quake Deck</title>
   <link rel="icon" type="image/png" href="icons/icon-32.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -22,7 +22,6 @@
     <strong>Quake Deck</strong>
     <button type="button" id="refresh-top" title="Fetch the latest data for the last search">Refresh</button>
     <button type="button" id="show-filters" aria-pressed="false">Filters</button>
-    <button type="button" id="show-list" aria-pressed="false">List</button>
   </nav>
   <form id="filters" novalidate>
     <fieldset>
@@ -80,6 +79,16 @@
     </fieldset>
 
     <fieldset>
+      <div class="filter-title">Reports from</div>
+      <div class="fields">
+        <select id="source" aria-label="Where earthquake reports come from">
+          <option value="both" selected>USGS and EMSC (most complete)</option>
+          <option value="usgs">USGS only</option>
+        </select>
+      </div>
+    </fieldset>
+
+    <fieldset>
       <div class="filter-title">Time</div>
       <div class="fields">
         <select id="preset" aria-label="Time range">
@@ -119,7 +128,7 @@
 
   <main>
     <aside>
-      <header data-swipe-close>
+      <header>
         <div>
           <h1 id="count">Earthquakes</h1>
           <div id="summary" class="muted"></div>
@@ -130,8 +139,8 @@
         </select>
         <button type="button" id="list-toggle" aria-expanded="true" aria-controls="list" title="Hide the list">«</button>
       </header>
+      <div id="pull" aria-hidden="true"></div>
       <ol id="list"></ol>
-      <div class="sheet-handle" data-swipe-close aria-hidden="true"></div>
     </aside>
 
     <section class="viewer">
@@ -139,6 +148,7 @@
         <div role="tablist" aria-label="View">
           <button type="button" role="tab" data-view="map" aria-selected="true">Map</button>
           <button type="button" role="tab" data-view="chart" aria-selected="false">Timeline</button>
+          <button type="button" role="tab" id="show-list" aria-selected="false">List</button>
         </div>
         <div class="legend" aria-label="Depth legend">
           <span>Depth</span>
@@ -146,8 +156,23 @@
           <span><i class="dot depth-1"></i> 70–300 km</span>
           <span><i class="dot depth-2"></i> over 300 km</span>
         </div>
-        <button type="button" id="depth-view" aria-pressed="false" title="Click part of a fault to see the ground beneath it">Underground View</button>
+        <div class="layer-controls">
+          <button type="button" id="depth-view" aria-pressed="false" title="Click part of a fault to see the ground beneath it">Underground View</button>
         <label class="switch" id="faults-control"><input type="checkbox" id="faults"> <i class="fault-key"></i> Fault lines</label>
+        <details id="layers-control" class="layers">
+          <summary>More layers</summary>
+          <div class="layers-panel">
+            <label class="switch"><input type="checkbox" id="slabs"> Where plates dive underground</label>
+            <div class="layer-key" id="slabs-key" hidden>
+              <span>In some places one of Earth's plates slides down beneath another. Each line shows how far underground the top of the sinking plate is. Zoom in for labels.</span>
+              <span><i class="swatch" style="background:hsl(190 55% 68%)"></i> 40 km down</span>
+              <span><i class="swatch" style="background:hsl(190 55% 50%)"></i> 100 km down</span>
+              <span><i class="swatch" style="background:hsl(190 60% 35%)"></i> 200 km down</span>
+              <span><i class="swatch" style="background:hsl(195 65% 21%)"></i> 300 km down</span>
+            </div>
+          </div>
+        </details>
+        </div>
       </div>
       <div class="stage">
         <div id="map"></div>
@@ -165,6 +190,10 @@
             <button type="button" data-view-fault="across" aria-pressed="true" title="Cut across the fault">2D</button>
             <button type="button" data-view-fault="3d" aria-pressed="false">3D</button>
           </div>
+          <div class="segmented" data-for="3d" role="group" aria-label="How much ground to show" hidden>
+            <button type="button" id="block-out" title="Show more ground">Zoom out</button>
+            <button type="button" id="block-in" title="Show less ground">Zoom in</button>
+          </div>
           <label class="switch" title="Show measurements, technical terms and more controls"><input type="checkbox" id="section-details"> Expert details</label>
           <label class="switch" data-for="flat" data-detail><input type="checkbox" id="section-true"> True scale</label>
           <label data-for="3d" data-detail hidden>Vertical
@@ -175,6 +204,7 @@
             </select>
           </label>
           <label class="switch" data-for="3d" data-detail hidden><input type="checkbox" id="section-surface" checked> Ground surface</label>
+          <label class="switch" id="section-slab-label" hidden title="Shows the top of a plate that dives beneath here"><input type="checkbox" id="section-slab" checked> Sinking plate</label>
           <button type="button" id="show-details" aria-pressed="false">About</button>
           <button type="button" id="section-close">Close</button>
         </header>
@@ -207,12 +237,13 @@
     <details class="credits">
       <summary>Data and credits</summary>
       <div>
-        <p>Earthquakes: USGS Earthquake Hazards Program. Postal codes: Zippopotam.us. Elevation: NOAA NCEI.</p>
+        <p>Earthquakes: USGS Earthquake Hazards Program and, when chosen, the <a href="https://www.seismicportal.eu/" target="_blank" rel="noopener">Euro-Mediterranean Seismological Centre (EMSC)</a>, CC BY 4.0. A quake reported by both is listed once, using the USGS report. Postal codes: Zippopotam.us. Elevation: NOAA NCEI.</p>
         <p>Faults: <a href="https://github.com/GEMScienceTools/gem-global-active-faults" target="_blank" rel="noopener">GEM Global Active Faults</a>, CC BY-SA 4.0, trimmed for this app.</p>
+        <p>Plates sinking underground: <a href="https://www.usgs.gov/data/slab2-comprehensive-subduction-zone-geometry-model" target="_blank" rel="noopener">USGS Slab2</a> (Hayes and others, 2018), public domain. When you click a U.S. fault, when it last moved comes from the <a href="https://www.usgs.gov/programs/earthquake-hazards/faults" target="_blank" rel="noopener">USGS Quaternary Fault and Fold Database</a>, public domain, trimmed for this app.</p>
         <p>Plates: Bird (2003) PB2002, <a href="https://github.com/fraxen/tectonicplates" target="_blank" rel="noopener">GeoJSON by Hugo Ahlenius</a>, ODC-By. Basemap: Esri.</p>
         <p>Use my location sends your approximate position to USGS to search near you. It is saved on this device only if you set it as home.</p>
         <p>Earthquake effects and felt distances are estimates from magnitude and depth, not reports of what happened. Distances below magnitude 4.5 are based on public reports to USGS for California quakes; larger ones use the Atkinson, Worden and Wald (2014) shaking model. Local ground matters, and quakes in places such as the eastern US are often felt much farther.</p>
-        <p>Fault and plate shapes are estimates. Not for safety decisions.</p>
+        <p>Fault and plate shapes are estimates, and the depth of a sinking plate is a model, not a measurement. Not for safety decisions.</p>
       </div>
     </details>
   </footer>

@@ -1,12 +1,15 @@
 // The card shown for one earthquake on the map.
 import { el, magText, fullTime } from './format.mjs';
+import { slabNote } from './slab.mjs';
+import { slabsIfLoaded } from './extra-data.mjs';
 import { effectText, aftershockText, whereText, agoText, shareText } from './plain.mjs';
 
 const onWebsite = location.protocol === 'https:' || location.protocol === 'http:';
 
 /** On the website the link reopens Quake Deck on this quake. The desktop app has no web address, so it links to USGS. */
 function shareLink(quake) {
-  if (!onWebsite) return quake.url;
+  // An EMSC-only quake is not in USGS, so a shared link goes to EMSC.
+  if (!onWebsite || quake.source === 'EMSC') return quake.url;
   const url = new URL(location.pathname, location.origin);
   url.searchParams.set('quake', quake.id);
   return url.href;
@@ -50,6 +53,11 @@ export function quakeCard(quake, { unit, from }) {
   if (aftershocks) box.append(el('p', null, aftershocks));
   const where = whereText(quake, unit, from);
   if (where) box.append(el('p', null, where));
+  const plate = slabNote(slabsIfLoaded(), quake);
+  if (plate) box.append(el('p', null, plate));
+  if (quake.source === 'EMSC') {
+    box.append(el('p', 'muted', 'Reported by EMSC, the European-Mediterranean Seismological Centre. USGS has not listed it.'));
+  }
   if (quake.tsunami) {
     const note = el('p', null, 'USGS marked this for tsunami information. Check ');
     const link = el('a', null, 'tsunami.gov');
@@ -63,7 +71,7 @@ export function quakeCard(quake, { unit, from }) {
   const button = el('button', null, 'Share');
   button.type = 'button';
   button.addEventListener('click', () => share(quake, button));
-  const link = el('a', null, 'USGS details');
+  const link = el('a', null, quake.source === 'EMSC' ? 'EMSC details' : 'USGS details');
   link.href = quake.url;
   link.target = '_blank';
   link.rel = 'noopener';

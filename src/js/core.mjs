@@ -232,3 +232,87 @@ export function timeTicks(start, end, maxTicks = 8) {
   }
   return { ticks, unit: minutes ? 'minute' : hours ? 'hour' : 'day' };
 }
+
+// ---- EMSC (Euro-Mediterranean Seismological Centre): a second source for earthquakes ----
+
+export const EMSC_URL = 'https://www.seismicportal.eu/fdsnws/event/1/query';
+const KM_PER_DEGREE = 111.195;
+
+/** The same search as buildQueryUrl, asked of EMSC. Its radius is in degrees. */
+export function buildEmscUrl({ window, magnitude, area }) {
+  const p = new URLSearchParams({
+    format: 'json',
+    orderby: 'time',
+    limit: String(MAX_EVENTS),
+    starttime: new Date(window.start).toISOString(),
+  });
+  if (window.end !== null) p.set('endtime', new Date(window.end).toISOString());
+  if (magnitude.min !== null) p.set('minmag', String(magnitude.min));
+  if (magnitude.max !== null) p.set('maxmag', String(magnitude.max));
+  if (area?.box) {
+    p.set('minlat', String(area.box.minlatitude));
+    p.set('maxlat', String(area.box.maxlatitude));
+    p.set('minlon', String(area.box.minlongitude));
+    p.set('maxlon', String(area.box.maxlongitude));
+  } else if (area) {
+    p.set('lat', String(area.lat));
+    p.set('lon', String(area.lon));
+    p.set('maxradius', String(+(area.radiusKm / KM_PER_DEGREE).toFixed(4)));
+  }
+  return `${EMSC_URL}?${p}`;
+}
+
+/** EMSC names regions in capitals, such as "SOUTHERN CALIFORNIA". */
+export const titleCase = (text) => String(text ?? '').toLowerCase().replace(/(^|[\s(\-/])([a-zà-ÿ])/g, (_, a, b) => a + b.toUpperCase());
+
+/** EMSC events in the same shape as USGS ones, marked with their source. */
+export function parseEmsc(geojson) {
+  return (geojson.features ?? [])
+    .filter((f) => f.properties && f.properties.evtype === 'ke' && Number.isFinite(f.properties.lat) && Number.isFinite(f.properties.lon))
+    .map((f) => {
+      const p = f.properties;
+      return {
+        id: `emsc:${p.unid ?? f.id}`,
+        mag: typeof p.mag === 'number' ? p.mag : null,
+        place: p.flynn_region ? titleCase(p.flynn_region) : 'Unnamed location',
+        time: Date.parse(p.time),
+        url: `https://www.emsc-csem.org/Earthquake_information/earthquake.php?id=${encodeURIComponent(p.source_id ?? '')}`,
+        status: undefined,
+        tsunami: false,
+        lat: p.lat,
+        lon: p.lon,
+        depth: typeof p.depth === 'number' ? Math.abs(p.depth) : null,
+        source: 'EMSC',
+      };
+    })
+    .filter((q) => Number.isFinite(q.time));
+}
+
+/**
+ * USGS and EMSC often report the same earthquake, a little differently. An EMSC event is dropped when
+ * a USGS one happened within a minute and 100 km of it with a similar size; the rest are added.
+ */
+export function mergeQuakes(usgs, emsc) {
+  const byTime = [...usgs].sort((a, b) => a.time - b.time);
+  const times = byTime.map((q) => q.time);
+  const lower = (t) => {
+    let lo = 0;
+    let hi = times.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (times[mid] < t) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  const same = (e) => {
+    for (let i = lower(e.time - 60e3); i < byTime.length && byTime[i].time <= e.time + 60e3; i++) {
+      const u = byTime[i];
+      const close = distanceKm(u, e) <= 100;
+      const alike = u.mag === null || e.mag === null || Math.abs(u.mag - e.mag) <= 1;
+      if (close && alike) return true;
+    }
+    return false;
+  };
+  return [...usgs, ...emsc.filter((e) => !same(e))];
+}
