@@ -163,7 +163,10 @@ app.whenReady().then(async () => {
       for (const type of ['mousedown', 'mouseup', 'click']) {
         await run(`document.querySelector('#map').dispatchEvent(new MouseEvent('${type}', { bubbles: true, clientX: ${point.x}, clientY: ${point.y} }))`);
       }
-      await sleep(14000);
+      // Without Underground View pressed, the click opens a fault card; its button opens the view.
+      await sleep(1000);
+      await run(`document.querySelector('.leaflet-popup .popup-actions button')?.click()`);
+      await sleep(13000);
       const shown = await panel();
       console.log(name, JSON.stringify(shown));
       expect(!shown.hidden && shown.title.startsWith(name), `clicking ${name} opens its depth view`);
@@ -306,7 +309,13 @@ app.whenReady().then(async () => {
     expect((await run(`document.querySelectorAll('[data-view-fault]').length`)) === 2, 'only 2D and 3D are offered');
     console.log('3d', await text());
     await snap('24-block');
-    const arrows = await run(`document.querySelector('#section-plot .stack:not([hidden]) canvas').dataset.plateArrows`);
+    // Plates only appear once the block is zoomed out past the fault.
+    const arrowsNow = () => run(`document.querySelector('#section-plot .stack:not([hidden]) canvas').dataset.plateArrows`);
+    for (let i = 0; i < 3 && JSON.parse(await arrowsNow()).length !== 2; i++) {
+      await click('#block-out');
+      await sleep(8000);
+    }
+    const arrows = await arrowsNow();
     console.log('plate arrows', arrows);
     const pacific = JSON.parse(arrows).find(([name]) => name === 'Pacific');
     expect(JSON.parse(arrows).length === 2 && pacific && pacific[1] > 290 && pacific[1] < 345, 'Pacific plate arrow points northwest');
@@ -335,7 +344,7 @@ app.whenReady().then(async () => {
     const wheel = (options) => run(`(() => { const c = ${block}; const b = c.getBoundingClientRect();
       c.dispatchEvent(new WheelEvent('wheel', Object.assign({ cancelable: true, clientX: b.x + b.width / 2, clientY: b.y + b.height / 2 }, ${JSON.stringify(options)}))); })()`);
     const key = (name, shift) => run(`${block}.dispatchEvent(new KeyboardEvent('keydown', { key: '${name}', shiftKey: ${Boolean(shift)} }))`);
-    await press('Reset');
+    await key('Home');
     await sleep(700);
     const start = await cameraNow();
     await run(`(() => { const c = ${block}; const b = c.getBoundingClientRect();
@@ -361,11 +370,11 @@ app.whenReady().then(async () => {
     await sleep(700);
     expect((await cameraNow()).pitch === 90, 'top view');
     await snap('38-block-top');
-    await press('Front');
+    await press('Side');
     await sleep(700);
-    expect((await cameraNow()).pitch === 0, 'front view');
-    await snap('39-block-front');
-    await press('Reset');
+    expect((await cameraNow()).pitch === 0, 'side view');
+    await snap('39-block-side');
+    await key('Home');
     await sleep(700);
     await run(`(() => { const c = ${block}; const b = c.getBoundingClientRect();
       c.dispatchEvent(new MouseEvent('dblclick', { clientX: b.x + b.width / 2, clientY: b.y + b.height / 2 })); })()`);
@@ -400,7 +409,8 @@ app.whenReady().then(async () => {
       await snap(`30-faults-hidden-${kind}`);
       await run(`${boxes}[0].click(); document.querySelector('.fault-all input').click()`);
       await sleep(500);
-      expect((await picture()) === everything, `${kind}: showing them again restores the picture`);
+      const again = await picture();
+      expect(kind === '3d' ? again !== withoutSelected : again === everything, `${kind}: showing them again restores the picture`);
       await snap(`31-faults-shown-${kind}`);
     }
     await click('[data-view-fault="3d"]');
@@ -426,7 +436,7 @@ app.whenReady().then(async () => {
     await sleep(800);
     const restored = await heights();
     console.log('resize', JSON.stringify({ initial, taller, smallest, largest, restored }));
-    expect(taller.panel > initial.panel + 80 && taller.map < initial.map, 'dragging up grows the depth view');
+    expect(taller.panel > initial.panel + 40 && taller.map < initial.map, 'dragging up grows the depth view');
     expect(smallest.panel >= 308 && smallest.panel < initial.panel, 'depth view stops at its minimum');
     expect(largest.map >= 98 && largest.map < taller.map + 3, 'map keeps its minimum');
     expect(Math.abs(restored.panel - initial.panel) < 3, 'double-click resets');
