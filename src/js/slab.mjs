@@ -40,12 +40,12 @@ const SINKING = {
 };
 export const sinkingPlate = (region) => ({ name: SINKING[region]?.[0] ?? `${region} plate`, pb: SINKING[region]?.[1] ?? null });
 
-/** Plates are teal everywhere: pale where shallow, dark where deep, in four clearly different steps. */
+/** Plates are slate blue everywhere: pale where shallow, dark where deep, in four clearly different steps. */
 export function slabColor(depth) {
-  if (depth <= 60) return 'hsl(190 55% 68%)';
-  if (depth <= 150) return 'hsl(190 55% 50%)';
-  if (depth <= 250) return 'hsl(190 60% 35%)';
-  return 'hsl(195 65% 21%)';
+  if (depth <= 60) return 'hsl(222 24% 74%)';
+  if (depth <= 150) return 'hsl(222 22% 60%)';
+  if (depth <= 250) return 'hsl(222 24% 45%)';
+  return 'hsl(224 30% 28%)';
 }
 
 /** Only four depths are drawn on the map, so it stays readable; the 3D view uses every contour. */

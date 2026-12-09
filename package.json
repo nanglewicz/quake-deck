@@ -13,7 +13,8 @@
     "icons": "electron scripts/make-icons.js",
     "web": "node scripts/build-web.js",
     "serve": "node scripts/serve-web.js",
-    "dist": "electron-packager . \"Quake Deck\" --icon=src/icons/icon.ico --platform=win32 --arch=x64 --out=dist --overwrite --ignore=\"^/(dist|dist-web|test|scripts)($|/)\""
+    "dist": "electron-packager . \"Quake Deck\" --icon=src/icons/icon.ico --platform=win32 --arch=x64 --out=dist --overwrite --ignore=\"^/(dist|dist-web|test|scripts)($|/)\"",
+    "shots": "electron scripts/shots.js"
   },
   "dependencies": {
     "leaflet": "1.9.4"

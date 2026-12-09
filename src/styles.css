@@ -2,44 +2,92 @@
 @font-face { font-family: "Inter Variable"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("fonts/inter-latin-wght.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
 :root {
   color-scheme: light;
-  --plane: #f4f4f4;
+  /* Interface: cool slate, slate navy for the main action, amber only for "now". */
+  --plane: #f1f5f9;
   --surface: #ffffff;
-  --ink: #191919;
-  --muted: #666666;
-  --grid: #e7e7e7;
-  --axis: #c2c2c2;
-  --accent: #1b64be;
-  --selected: #e3effc;
-  --error: #b32d2e;
-  --fault: #d9531e;
-  --pick: #7c3aed;
+  --ink: #0f172a;
+  --muted: #526077;
+  --grid: #e2e8f0;
+  --axis: #b6c2d2;
+  --accent: #1e293b;
+  --on-accent: #ffffff;
+  --selected: #dde9f4;
+  --error: #b91c1c;
+  --now: #b45309;
+  /* Rock, seen from the front and from the side */
+  --rock-hard: #e2e8f0;
+  --rock-soft: #b6c2d2;
+  --rock-mantle: #6b7a99;
+  --rock-hard-side: #cbd5e1;
+  --rock-soft-side: #9dabbf;
+  --rock-mantle-side: #5a6886;
+  --crust-base: #1e293b;
+  /* Ground surface */
+  --water: #cfe3f1;
+  --land: #d5e7e4;
+  --land-2: #c2d8d4;
+  --land-edge: #6b7a99;
+  /* Faults */
+  --fault-selected: #2f46d9;
+  --fault-selected-edge: #2437b5;
+  --fault: #8b5cf6;
+  --fault-fill: #c4b5fd;
+  --fault-hairline: #0f172a;
   --boundary: #be123c;
-  --water: #cfe5f7;
-  --land: #ded5c4;
-  --land-2: #cbbd9f;
-  --land-edge: #8a7a5c;
+  /* Motion arrows and the sinking plate */
+  --arrow-soft: #0f766e;
+  --arrow-hard: #334155;
+  --slab: #6f83c4;
+  --slab-edge: #36447d;
+  --slab-top: #8497d4;
+  --slab-side: #5b6fae;
+  --slab-bottom: #4a5c98;
+  --slab-cap: #6779ba;
+  /* Earthquake dots by depth */
   --depth-0: #6aabf1;
   --depth-1: #257de0;
   --depth-2: #0f4a96;
 }
 :root[data-theme="dark"] {
     color-scheme: dark;
-    --plane: #0b0b0b;
-    --surface: #191919;
-    --ink: #efefef;
-    --muted: #9c9c9c;
-    --grid: #303030;
-    --axis: #474747;
-    --accent: #338ced;
-    --selected: #1d3250;
-    --error: #eb6263;
-    --fault: #f47230;
-    --pick: #a78bfa;
+    --plane: #0b1220;
+    --surface: #131c2e;
+    --ink: #e6edf7;
+    --muted: #94a3bb;
+    --grid: #243049;
+    --axis: #3b4a66;
+    --accent: #cbd5e1;
+    --on-accent: #0f172a;
+    --selected: #1d2f4d;
+    --error: #f87171;
+    --now: #fbbf24;
+    --rock-hard: #4a5a76;
+    --rock-soft: #33425c;
+    --rock-mantle: #222c42;
+    --rock-hard-side: #3d4c68;
+    --rock-soft-side: #2a374f;
+    --rock-mantle-side: #1a2236;
+    --crust-base: #cbd5e1;
+    --water: #1e3a52;
+    --land: #2c4a47;
+    --land-2: #36605b;
+    --land-edge: #94a3bb;
+    --fault-selected: #7b93ff;
+    --fault-selected-edge: #a5b4fc;
+    --fault: #a78bfa;
+    --fault-fill: #5b4a9a;
+    --fault-hairline: #e2e8f0;
     --boundary: #fb7185;
-    --water: #17324a;
-    --land: #3d362a;
-    --land-2: #544834;
-    --land-edge: #a8946b;
+    --arrow-soft: #2dd4bf;
+    --arrow-hard: #cbd5e1;
+    --slab: #8a9de0;
+    --arrow-soft: #2dd4bf;
+    --arrow-hard: #cbd5e1;
+    --slab-edge: #c7d0f2;
+    --slab-top: #9aabe6;
+    --slab-side: #7184cc;
+    --slab-bottom: #5d70b8;
+    --slab-cap: #7f92d6;
     --depth-0: #b6d5f8;
     --depth-1: #6aabf1;
     --depth-2: #257de0;
@@ -93,7 +141,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 #custom :disabled { opacity: 0.55; }
 .actions { display: flex; align-items: center; gap: 12px; margin-left: auto; align-self: flex-end; }
 button:disabled { cursor: default; opacity: 0.55; }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; padding: 4px 18px; font-weight: 600; }
+button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); padding: 4px 18px; font-weight: 600; }
 
 main { flex: 1; display: flex; min-height: 0; }
 aside {
@@ -145,7 +193,7 @@ h1 { font-size: 16px; margin: 0; }
 [role="tab"][data-view="chart"] { border-radius: 0 4px 4px 0; }
 /* The list is a third view on a phone; on a wider screen it is always beside the map. */
 #show-list { display: none; }
-[role="tab"][aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+[role="tab"][aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .legend { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; color: var(--muted); }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }
 /* Fault lines and More layers stay together, on the right of the view bar. */
@@ -161,6 +209,7 @@ h1 { font-size: 16px; margin: 0; }
 .layer-key .ends { display: flex; justify-content: space-between; }
 .swatch { display: inline-block; width: 14px; height: 3px; margin-right: 6px; vertical-align: middle; border-radius: 2px; }
 .fault-key { display: inline-block; width: 16px; height: 2px; background: var(--fault); }
+.plate-key { display: inline-block; width: 16px; height: 3px; margin-left: 6px; background: var(--slab); border-radius: 2px; }
 
 .stage { position: relative; flex: 1 1 0; min-height: 100px; }
 #playbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 6px 12px; background: var(--surface); border-top: 1px solid var(--grid); }
@@ -183,7 +232,7 @@ h1 { font-size: 16px; margin: 0; }
 }
 .replay-clock strong { font-size: 16px; }
 
-#depth-view[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+#depth-view[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 #pick-hint {
   position: absolute;
   top: 10px;
@@ -207,7 +256,8 @@ h1 { font-size: 16px; margin: 0; }
 .segmented button { border-radius: 0; }
 .segmented button:first-child { border-radius: 4px 0 0 4px; }
 .segmented button:last-child { border-radius: 0 4px 4px 0; border-left: 0; }
-.segmented button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.block-steps .step-label { display: inline-flex; align-items: center; padding: 0 10px; border: 1px solid var(--axis); border-left: 0; border-right: 0; background: var(--surface); font-size: 12px; white-space: nowrap; }
+.segmented button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 
 #section { flex: 0 1 62%; display: flex; flex-direction: column; min-height: 310px; background: var(--surface); }
 #section-resize { flex: none; display: grid; place-items: center; height: 11px; cursor: ns-resize; touch-action: none; border-top: 2px solid var(--axis); border-bottom: 1px solid var(--grid); }
@@ -248,6 +298,11 @@ dt.defined { text-decoration: underline dotted; cursor: help; }
 .zoom button + button { border-top: 0; }
 #section-cards { width: 270px; flex: none; overflow-y: auto; padding: 8px 12px; border-left: 1px solid var(--grid); overflow-wrap: anywhere; }
 #section-cards p { margin: 6px 0; }
+@media (min-width: 761px) and (not ((max-height: 500px) and (pointer: coarse))) { #section.cards-collapsed #section-cards { display: none; } }
+#section-cards .cards-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#section-cards .cards-hide { padding: 2px 8px; font-size: 12px; }
+#section .body { position: relative; }
+#cards-tab { position: absolute; top: 8px; right: 8px; padding: 4px 10px; font-size: 13px; z-index: 2; }
 #section-cards .cards-title { margin: 0; font-size: 14px; }
 .fault-row { display: flex; align-items: flex-start; gap: 8px; }
 .fault-row > input { margin-top: 3px; flex: none; }
@@ -265,7 +320,7 @@ dt.defined { text-decoration: underline dotted; cursor: help; }
 .chart-zoom { position: absolute; top: 6px; right: 8px; display: flex; }
 .chart-zoom[hidden] { display: none; }
 .chart-zoom button { padding: 3px 10px; font-size: 0.85rem; }
-.chart-zoom button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.chart-zoom button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 body.loading #map, body.loading #chart, body.loading #list { opacity: 0.6; }
 .empty { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
 .tooltip {
@@ -338,7 +393,7 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 4px 
 /* The selected fault stretch on the map. */
 .fault-label { padding: 3px 11px; border: 0; border-radius: 999px; background: var(--surface); color: var(--ink); box-shadow: 0 2px 10px rgb(0 0 0 / 0.2); font-size: 12px; font-weight: 600; }
 .fault-label::before { display: none; }
-.handle { background: var(--surface); border: 2px solid var(--fault); border-radius: 50%; box-shadow: 0 1px 5px rgb(0 0 0 / 0.35); cursor: ew-resize; }
+.handle { background: var(--surface); border: 2px solid var(--fault-selected); border-radius: 50%; box-shadow: 0 1px 5px rgb(0 0 0 / 0.35); cursor: ew-resize; }
 .cut-end { display: grid; place-items: center; border-radius: 999px; background: var(--surface); color: var(--muted); box-shadow: 0 1px 5px rgb(0 0 0 / 0.2); font-size: 10px; font-weight: 600; }
 .leaflet-container.over-stretch { cursor: grab; }
 .leaflet-container.sliding { cursor: grabbing; }
@@ -378,7 +433,7 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 4px 
   .appbar strong { flex: 1; font-size: 17px; }
   /* On a phone, Refresh sits in the top bar, in reach without opening the filters. */
   #refresh { display: none; }
-  .appbar button[aria-pressed="true"], #show-details[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .appbar button[aria-pressed="true"], #show-details[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 
   #filters { display: none; max-height: 60dvh; overflow-y: auto; }
   body.show-filters #filters { display: flex; flex-direction: column; align-items: stretch; }
@@ -456,6 +511,7 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 4px 
   #section h2 { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #section-note { display: none; }
   #show-details { display: inline-block; order: 2; }
+  #cards-toggle, #cards-tab, #section-cards .cards-hide { display: none !important; }
   /* While looking underground, the view bar makes way for the picture. */
   .viewer:has(> #section:not([hidden])) > .viewbar { display: none; }
   #section .heading { flex-basis: calc(100% - 80px); }
@@ -558,7 +614,7 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 4px 
 .latest-ring span { display: block; width: 100%; height: 100%; box-sizing: border-box; border: 1px solid var(--accent); border-radius: 50%; animation: latest-pulse 2s ease-out infinite; }
 @keyframes latest-pulse { 0% { transform: scale(0.8); opacity: 1; } 100% { transform: scale(1.35); opacity: 0.15; } }
 @media (prefers-reduced-motion: reduce) { .latest-ring span { animation: none; } }
-.latest-tag { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 600; vertical-align: 1px; }
+.latest-tag { margin-left: 6px; padding: 0 6px; border-radius: 999px; background: var(--now); color: var(--surface); font-size: 11px; font-weight: 600; vertical-align: 1px; }
 
 /* The fault card on the map: short, with the rest in a disclosure. */
 .popup .when { font-weight: 600; margin: 6px 0 0; }
@@ -571,4 +627,4 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 4px 
 .slab-label span { padding: 1px 6px; border: 1.5px solid currentColor; border-radius: 999px; background: var(--surface); font-size: 11px; font-weight: 600; white-space: nowrap; }
 
 /* The sentence about a sinking plate at the top of the fault list. */
-.plate-note { margin: 8px 0; padding: 8px 10px; border-left: 4px solid hsl(190 55% 44%); background: var(--plane); border-radius: 0 6px 6px 0; }
+.plate-note { margin: 8px 0; padding: 8px 10px; border-left: 4px solid var(--slab); background: var(--plane); border-radius: 0 6px 6px 0; }

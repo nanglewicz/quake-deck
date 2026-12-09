@@ -29,7 +29,7 @@ export function createPlayer({ map, playButton, stopButton, slider, speed, reado
   function draw() {
     if (!active) return;
     // The Underground view follows the same clock.
-    onFrame({ now, trail: (range.end - range.start) * TRAIL_SHARE });
+    onFrame({ now, trail: (range.end - range.start) * TRAIL_SHARE, start: range.start, end: range.end });
     const { width, height } = map.container.getBoundingClientRect();
     if (!width || !height) return;
     const scale = window.devicePixelRatio || 1;

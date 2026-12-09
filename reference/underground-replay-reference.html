@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Underground View replay: reference prototype</title>
+<!--
+Reference prototype for the Quake Deck Underground View replay (strike-slip case).
+Real data: USGS quakes M2+ within 12 km of the cluster off Manhattan Beach, 2026-11-20 to 2026-12-08,
+main shock ci41581136 (M5.0, 2026-11-28 17:30:29 UTC, 12.8 km deep), near the Palos Verdes fault.
+Each quake row: hours from main shock, magnitude, depth km, km along the fault trace from its SE end,
+km from the trace (positive = ocean/southwest side).
+What to match: block split at the fault, the two halves offsetting along the fault at each quake (enlarged,
+k * 10^(0.5 * (M - 5))), a brief shake for M>=4, ripple rings from the hypocentre, app-style quake dots
+that keep their screen size when zooming, and arrows that sit with the fault and point the way each side moves.
+-->
+<style>
+:root { --radius: 8px; --border-strong: #CBD5E1; --surface-2: #FFFFFF; --text-primary: #0F172A; --text-secondary: #475569; }
+body { margin: 24px auto; max-width: 720px; font-family: Inter, system-ui, sans-serif; color: var(--text-primary); }
+.th { font-size: 14px; font-weight: 500; }
+.ts { font-size: 12px; }
+@keyframes drift { 0% { transform: translateX(-4px); opacity: 0; } 25% { opacity: 1; } 75% { opacity: 1; } 100% { transform: translateX(6px); opacity: 0; } }
+@keyframes pulse { 0% { transform: scale(0.8); opacity: 1; } 100% { transform: scale(1.35); opacity: 0.15; } }
+@keyframes ripple { 0% { transform: scale(1); opacity: 0.9; } 100% { transform: scale(4.5); opacity: 0; } }
+@keyframes shake { 0%,100% { transform: translate(0,0); } 20% { transform: translate(-3px,1.5px); } 40% { transform: translate(3px,-1.5px); } 60% { transform: translate(-2px,1px); } 80% { transform: translate(1.5px,-1px); } }
+.dr { opacity: .55; }
+@media (prefers-reduced-motion: no-preference) {
+  .on .dr { animation: drift 4.5s linear infinite; }
+  .ring { animation: pulse 2s ease-out infinite; transform-box: fill-box; transform-origin: center; }
+  .rip { animation: ripple 1.3s ease-out forwards; transform-box: fill-box; transform-origin: center; }
+  .shake { animation: shake 0.45s linear 1; }
+  #sw, #ne { transition: transform .2s ease-out; }
+  .hard g { transition: transform .35s ease-out, opacity .35s; }
+}
+.q circle { transition: opacity 1.5s; }
+button { font: inherit; font-size: 14px; padding: 8px 14px; border-radius: var(--radius); border: 0.5px solid var(--border-strong); background: var(--surface-2); color: var(--text-primary); cursor: pointer; }
+.icon { width: 36px; padding: 8px 0; text-align: center; }
+</style>
+</head>
+<body>
+<svg width="100%" viewBox="0 0 680 432" id="scene" role="img" aria-label="Replay of the quakes near the Palos Verdes fault, Nov 23 to Dec 7, 2026">
+<defs>
+<linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#2563EB" stop-opacity="0.3"/><stop offset="100%" stop-color="#2563EB" stop-opacity="0"/></linearGradient>
+</defs>
+<g id="block">
+<g id="ne">
+<polygon points="335,70 419,70 419,250 335,250" fill="#E2E8F0"/>
+<polygon points="335,250 419,250 419,406 335,406" fill="#B6C2D2"/>
+<polygon points="335,406 419,406 419,420 335,420" fill="#6B7A99"/>
+<polygon points="419,70 477,12 477,192 419,250" fill="#CBD5E1"/>
+<polygon points="419,250 477,192 477,348 419,406" fill="#9DABBF"/>
+<polygon points="419,406 477,348 477,362 419,420" fill="#5A6886"/>
+<polygon points="335,70 419,70 477,12 393,12" fill="#CFE3F1"/>
+<polygon points="365,70 419,70 477,12 423,12" fill="#D5E7E4"/>
+<polyline points="335,406 419,406 477,348" fill="none" stroke="#1E293B" stroke-width="1.2"/>
+</g>
+<g id="sw">
+<polygon points="203,70 335,70 335,250 203,250" fill="#E2E8F0"/>
+<polygon points="203,250 335,250 335,406 203,406" fill="#B6C2D2"/>
+<polygon points="203,406 335,406 335,420 203,420" fill="#6B7A99"/>
+<polygon points="203,70 335,70 393,12 261,12" fill="#CFE3F1"/>
+<line x1="203" y1="406" x2="335" y2="406" stroke="#1E293B" stroke-width="1.2"/>
+<text class="th" x="213" y="92" style="fill:#1E293B">Hard rock</text>
+<text class="th" x="213" y="272" style="fill:#0F172A">Soft rock</text>
+<text class="ts" x="213" y="399" style="fill:#1E293B">Base of crust</text>
+</g>
+<g id="soft" fill="#0F766E" stroke="#0F766E" stroke-width="2" stroke-linecap="round"></g>
+<g id="hard" class="hard" fill="#334155" stroke="#334155" stroke-width="2" stroke-linecap="round"></g>
+<polygon points="335,233.2 393,175.2 393,348 335,406" fill="url(#fade)"/>
+<polygon points="335,70 393,12 393,175.2 335,233.2" fill="#2563EB" opacity="0.32" stroke="#1D4ED8" stroke-width="0.8" vector-effect="non-scaling-stroke"/>
+<line x1="335" y1="70" x2="393" y2="12" stroke="#1D4ED8" stroke-width="3" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+<line x1="335" y1="70" x2="335" y2="406" stroke="#0F172A" stroke-width="0.75" opacity="0.7" vector-effect="non-scaling-stroke"/>
+<g id="quakes"></g>
+</g>
+</svg>
+<div style="display:flex;align-items:center;gap:10px;margin-top:8px;flex-wrap:wrap">
+<button id="play" type="button">▶ Play</button>
+<button class="icon" id="zin" type="button" aria-label="Zoom in to the fault">+</button>
+<button class="icon" id="zout" type="button" aria-label="Zoom out" disabled>−</button>
+<span id="clock" style="font-size:14px;font-weight:500;font-variant-numeric:tabular-nums">Nov 20</span>
+<span id="count" style="font-size:13px;color:var(--text-secondary)"></span>
+</div>
+<p id="cap" aria-live="polite" style="margin:10px 0 0;font-size:15px;line-height:1.6;color:var(--text-secondary);min-height:48px">Press Play to replay the quakes off Manhattan Beach, Nov 23 to Dec 7. The two sides of this fault slide sideways past each other.</p>
+<script>
+const $ = (id) => document.getElementById(id);
+const NS = 'http://www.w3.org/2000/svg';
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const RAW = '-132,3.2,13,14,2;-132,2.0,13,14.5,3;-131,2.1,13,16,2;0,5.0,13,14,2;0,2.6,14,14,4;0,2.2,15,16,6;0,2.4,18,13.5,4;0,2.3,19,12,4;0,2.1,13,16.5,6;0,2.0,13,16.5,4.5;0,2.5,15,16,2.5;0,2.2,11,15,3;0,2.5,13,13.5,3;0,2.0,10,16,3;1,3.7,10,14,2.5;1,2.1,13,15,2.5;1,2.2,14,19.5,11;1,2.3,13,15,3;1,2.0,12,17,4.5;1,2.8,12,16,4;1,3.7,13,13.5,3;1,2.6,16,14.5,5;1,2.8,13,14.5,4;1,2.0,12,15.5,3.5;1,2.3,11,16,3.5;1,2.1,12,15,3;2,3.8,12,14.5,3;2,2.5,12,14.5,3;2,4.5,13,14.5,3;2,3.2,13,15.5,4;2,3.0,15,16.5,6;2,2.6,12,15.5,3;3,2.6,11,15.5,4;3,2.0,12,14.5,2.5;3,2.0,12,14.5,3.5;3,2.5,11,15,3;4,2.0,11,14.5,3;4,2.0,13,16,4.5;4,2.7,11,12.5,2;4,2.2,13,14,3;5,4.0,12,15,3.5;5,3.9,10,16.5,4;6,2.6,13,14.5,3.5;6,2.5,13,13.5,3.5;6,3.5,13,15,3;7,2.0,13,16,3;7,2.9,13,12.5,2;7,2.3,11,15,2.5;11,4.0,14,12.5,2;11,2.0,12,12.5,2.5;11,2.4,14,14,3.5;11,2.1,12,14,3.5;12,3.0,14,14,2.5;12,2.0,13,14.5,3;12,2.2,11,17.5,5;14,2.0,13,12.5,1.5;14,2.3,13,14,3;15,3.0,14,13.5,2;16,2.4,13,14,2.5;18,2.2,11,14.5,2.5;20,2.0,11,14,2.5;24,2.8,14,12.5,2.5;31,2.5,13,15.5,3;31,3.5,10,15.5,4.5;43,2.4,11,12,-2.5;57,2.1,11,14,3;61,2.2,11,16,3.5;62,2.1,15,14,3.5;67,2.1,13,15.5,4.5;67,2.3,13,16,4;68,2.2,14,14,2.5;75,2.2,12,15.5,4.5;94,2.2,14,13.5,2;101,2.0,11,15,4.5;123,4.0,13,15,3.5;123,2.1,13,16,4;123,2.6,11,16,3;130,2.3,11,15,4.5;166,3.1,11,16,5.5;167,2.8,11,16.5,6;183,2.2,12,15,4.5;189,2.1,13,15,3;202,3.1,11,16.5,4;219,2.0,11,14,4.5;221,3.6,11,16,5.5;223,3.0,12,15.5,3.5';
+// Oblique projection of a point km along the fault (a), km from the trace (c, + = southwest) and km deep (d).
+const proj = (a, c, d) => { const t = (a - 8) / 14; return [203 + (11 - c) * 12 + t * 58, 70 + d * 12 - t * 58]; };
+// Replay clock: the 5 days before are squeezed, the first day is stretched.
+const screenT = (h) => h < 0 ? 3.5 * (h + 133) / 133 : h < 24 ? 3.5 + 7.5 * h / 24 : 11 + 10 * (h - 24) / 200;
+const hourAt = (s) => s < 3.5 ? s / 3.5 * 133 - 133 : s < 11 ? (s - 3.5) / 7.5 * 24 : 24 + (s - 11) / 10 * 200;
+let seen = {};
+const EV = RAW.split(';').map((r) => { const [h, m, d, a, c] = r.split(',').map(Number); const k = seen[h] = (seen[h] ?? -1) + 1; return { h, m, d, a, c, s: screenT(h) + k * 0.06 }; }).sort((x, y) => x.s - y.s);
+const END = 22;
+function arrow(parent, x, y, angle, cls) {
+  const outer = document.createElementNS(NS, 'g');
+  outer.setAttribute('transform', `translate(${x} ${y}) rotate(${angle})`);
+  const inner = document.createElementNS(NS, 'g');
+  if (cls) inner.setAttribute('class', cls);
+  inner.innerHTML = '<line x1="0" y1="0" x2="11" y2="0"/><polygon points="10,-5 19,0 10,5" stroke="none"/>';
+  outer.appendChild(inner); parent.appendChild(outer); return inner;
+}
+// Right-lateral: the southwest (left) side moves northwest, into the picture; the northeast side moves toward the viewer.
+[[230,325],[280,325],[318,335],[250,375],[300,380]].forEach(([x, y], i) => { arrow($('soft'), x, y, -45, 'dr').style.animationDelay = (i * 0.9) + 's'; });
+[[362,330],[406,330],[385,385]].forEach(([x, y], i) => { arrow($('soft'), x, y, 135, 'dr').style.animationDelay = (i * 1.1 + 0.4) + 's'; });
+const hard = [];
+[[312,0],[270,0.5],[228,1]].forEach(([x, w]) => [140, 210].forEach((y) => hard.push({ el: arrow($('hard'), x, y, -45), w })));
+[[354,0],[400,1]].forEach(([x, w]) => [150, 220].forEach((y) => hard.push({ el: arrow($('hard'), x, y, 135), w })));
+// Strain already built: far from the fault the rock has moved on (w = 1), next to it it is held back (w = 0).
+let release = 0;
+function setHard() {
+  hard.forEach(({ el, w }) => {
+    const built = 12 * w;
+    const local = (1 - w) * 12 * Math.min(1, release);
+    const d = built + local * 0.5;
+    el.setAttribute('transform', `translate(${d.toFixed(2)} 0)`);
+    el.style.opacity = (0.45 + 0.55 * Math.max(w, Math.min(1, release) * 0.6)).toFixed(2);
+  });
+}
+let slip = 0;
+function setSlip() { $('sw').style.transform = `translate(${slip}px, ${-slip}px)`; $('ne').style.transform = `translate(${-slip}px, ${slip}px)`; }
+let zoom = 1;
+// Same as the app: core.mjs quakeRadius.
+const radius = (mag) => Math.max(3, 2.5 + Math.max(0, mag) ** 1.6 * 0.9);
+function sizeQuakes() { $('quakes').querySelectorAll('circle[data-r]').forEach((c) => c.setAttribute('r', (+c.dataset.r / zoom).toFixed(2))); }
+const ring = document.createElementNS(NS, 'circle');
+ring.setAttribute('class', 'ring'); ring.setAttribute('fill', 'none'); ring.setAttribute('stroke', '#1B64BE'); ring.setAttribute('stroke-width', '1'); ring.setAttribute('vector-effect', 'non-scaling-stroke'); ring.style.display = 'none';
+let lastDot = null;
+function ripples(x, y, r) {
+  if (reduce) return;
+  for (let k = 0; k < 3; k++) {
+    const c = document.createElementNS(NS, 'circle');
+    c.setAttribute('cx', x); c.setAttribute('cy', y); c.dataset.r = r;
+    c.setAttribute('fill', 'none'); c.setAttribute('stroke', '#1B64BE'); c.setAttribute('stroke-width', '1.2'); c.setAttribute('vector-effect', 'non-scaling-stroke');
+    c.setAttribute('class', 'rip'); c.style.animationDelay = (k * 0.18) + 's';
+    $('quakes').appendChild(c); sizeQuakes();
+    setTimeout(() => c.remove(), 1800);
+  }
+}
+function addQuake(e) {
+  const [x, y] = proj(e.a, e.c, e.d);
+  const r = radius(e.m);
+  const c = document.createElementNS(NS, 'circle');
+  c.setAttribute('cx', x); c.setAttribute('cy', y); c.dataset.r = r;
+  c.setAttribute('fill', '#6AABF1'); c.setAttribute('fill-opacity', '0.85'); c.setAttribute('stroke', '#191919'); c.setAttribute('stroke-width', '0.9'); c.setAttribute('vector-effect', 'non-scaling-stroke');
+  const g = document.createElementNS(NS, 'g'); g.setAttribute('class', 'q'); g.appendChild(c);
+  $('quakes').appendChild(g);
+  if (lastDot) lastDot.style.opacity = 0.4;
+  lastDot = c;
+  ring.setAttribute('cx', x); ring.setAttribute('cy', y); ring.dataset.r = r + 9; ring.style.display = '';
+  $('quakes').appendChild(ring);
+  if (e.m >= 2.5) ripples(x, y, r);
+  sizeQuakes();
+  // Slip grows about 10x per 2 magnitudes; enlarged so it can be seen.
+  const s = Math.pow(10, 0.5 * (e.m - 5));
+  slip += 2.2 * s; setSlip();
+  release += s; setHard();
+  if (e.m >= 4) { const b = $('block'); b.classList.remove('shake'); void b.getBoundingClientRect(); b.classList.add('shake'); }
+}
+const FULL = [0, 0, 680, 432], NEAR = [180, 116, 280, 178];
+function setZoom(target) {
+  const from = $('scene').getAttribute('viewBox').split(' ').map(Number);
+  const to = target ? NEAR : FULL;
+  $('zin').disabled = target; $('zout').disabled = !target;
+  const finish = () => { zoom = 680 / to[2]; sizeQuakes(); };
+  if (reduce) { $('scene').setAttribute('viewBox', to.join(' ')); return finish(); }
+  const t0 = performance.now();
+  const step = (t) => { const p = Math.min(1, (t - t0) / 600); const e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2; const vb = from.map((v, i) => v + (to[i] - v) * e); $('scene').setAttribute('viewBox', vb.map((v) => v.toFixed(2)).join(' ')); zoom = 680 / vb[2]; sizeQuakes(); p < 1 ? requestAnimationFrame(step) : finish(); };
+  requestAnimationFrame(step);
+}
+$('zin').addEventListener('click', () => setZoom(true));
+$('zout').addEventListener('click', () => setZoom(false));
+const T0 = Date.UTC(2026, 10, 28, 17, 30, 29);
+const fmt = (h) => new Date(T0 + h * 3600e3).toLocaleString('en-US', { timeZone: 'America/Los_Angeles', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+let playing = false, elapsed = 0, next = 0, last = 0, phase = '';
+function caption(text, key) { if (phase !== key) { phase = key; $('cap').textContent = text; } }
+function reset() {
+  elapsed = 0; next = 0; slip = 0; release = 0; setSlip(); setHard(); lastDot = null; phase = '';
+  [...$('quakes').querySelectorAll('.q')].forEach((q) => q.remove()); ring.style.display = 'none';
+  $('count').textContent = '';
+}
+function frame(t) {
+  if (!playing) return;
+  const dt = Math.min(0.1, (t - last) / 1000); last = t;
+  elapsed += reduce ? dt * 3 : dt;
+  while (next < EV.length && EV[next].s <= elapsed) { addQuake(EV[next]); next++; }
+  const h = hourAt(Math.min(elapsed, END - 1));
+  $('clock').textContent = fmt(Math.min(h, 224));
+  $('count').textContent = next ? `${next} quakes, M2+` : '';
+  if (elapsed < 3.5) caption('Strain has built up here over centuries: the rock away from the fault has moved on, but the hard rock at the fault is stuck. The deep rock slides about 2 mm a year, so its arrows show direction, not speed.', 'pre');
+  else if (h < 1) caption('Nov 28, 9:30 AM: magnitude 5.0, about 13 km down. A patch a few kilometers across lets go and catches up part of the way.', 'main');
+  else if (h < 24) caption('Aftershocks: the edges of the slipped patch keep breaking. Most come in the first day.', 'day1');
+  else if (h < 215) caption('The aftershocks slow down. Most of the fault is still stuck and loaded.', 'later');
+  else caption('Dec 7: a magnitude 3.6, still part of the same cluster.', 'dec7');
+  if (elapsed >= END) {
+    playing = false; $('scene').classList.remove('on');
+    $('play').textContent = '↻ Play again';
+    $('cap').textContent = 'USGS quakes of magnitude 2 and up within 12 km of the cluster, Nov 20 to Dec 8. Ground movement is enlarged so you can see it.';
+    return;
+  }
+  requestAnimationFrame(frame);
+}
+$('play').addEventListener('click', () => {
+  if (!playing && elapsed >= END) reset();
+  playing = !playing;
+  $('scene').classList.toggle('on', playing);
+  $('play').textContent = playing ? '❚❚ Pause' : '▶ Play';
+  if (playing) { last = performance.now(); requestAnimationFrame(frame); }
+});
+setHard();
+</script>
+</body>
+</html>

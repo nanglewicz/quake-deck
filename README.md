@@ -65,7 +65,7 @@ want to look beneath.
   boundary, the two plates are shaded differently.
 - **3D** navigation: drag to rotate; right-drag, Shift-drag or arrow keys to move; scroll or
   pinch to zoom at the pointer; double-click to centre on a quake or point. **Move** makes
-  dragging and scrolling pan instead. **Top**, **Side** and **Bottom** jump to set views, and **Center** moves to the latest earthquake.
+  dragging and scrolling pan instead. **Center** moves to the latest earthquake.
 - **3D** opens on a block of ground sized to the fault: as deep as the fault and the deepest nearby
   quake (plus a margin), and no plates. The chosen fault is a solid violet plane with a thick crack on the ground
   and its name. The two nearest faults are orange planes; every other fault is a faint line you can click to switch on.
@@ -75,6 +75,7 @@ want to look beneath.
   sinking plate appears once the block is deep enough to reach it, as one smooth teal slab clipped to the block and
   named for the plate that really sinks (for example Cascadia shows the Juan de Fuca (Gorda) plate). Vertical sets how
   much heights and depths are exaggerated.
+- **Movement arrows** follow the science of earthquake cycles (Reid's elastic rebound; the Savage and Burford model of a locked fault above a deep creeping zone). Soft rock below the locked part flows steadily, so it has many equal arrows. Hard rock far from the fault moves at the same speed, but rock beside it is held back by friction, so its arrows shorten toward the fault, as (2/pi)*atan(distance/locking depth). During a replay, quakes near the fault let those arrows lengthen: the rock catches up. Arrows show direction and relative size, not true speed.
 - **Plate boundaries**: while Underground View is on, the plate outlines are drawn as red dashed lines. Click one to
   open the 3D view at plate scale, centred on that boundary and looking across it.
 
@@ -104,7 +105,7 @@ an earlier version.
 - Earthquakes: [USGS FDSN Event API](https://earthquake.usgs.gov/fdsnws/event/1/), limited to 20,000 per search
 - Postal codes: [Zippopotam.us](https://api.zippopotam.us). Canada, the UK and the Netherlands match on the leading part of the code
 - More earthquakes: [EMSC](https://www.seismicportal.eu/fdsn-wsevent.html) (CC BY 4.0), merged with USGS; an EMSC event matching a USGS one (within a minute and 100 km) is dropped
-- Plates sinking underground: [USGS Slab2](https://www.usgs.gov/data/slab2-comprehensive-subduction-zone-geometry-model) depth contours, shown on the map (**More layers**), in the 3D view and in earthquake cards
+- Plates sinking underground: [USGS Slab2](https://www.usgs.gov/data/slab2-comprehensive-subduction-zone-geometry-model) depth contours, shown on the map with **Fault lines** (marked as plates), in the 3D view and in earthquake cards
 - U.S. fault history: [USGS Quaternary Fault and Fold Database](https://earthquake.usgs.gov/arcgis/rest/services/haz/Qfaults/MapServer) adds "Last moved…" to the card that opens when you click a fault line, which also has an **Underground View** button. `npm run faults` downloads both extra datasets; if that fails the app simply leaves them out
 - Faults: [GEM Global Active Faults](https://github.com/GEMScienceTools/gem-global-active-faults), CC BY-SA 4.0
 - Elevation and water depth: [NOAA NCEI DEM Global Mosaic](https://gis.ngdc.noaa.gov/arcgis/rest/services/DEM_mosaics/DEM_global_mosaic/ImageServer)

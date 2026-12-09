@@ -76,7 +76,7 @@ app.whenReady().then(async () => {
     await sleep(1000);
     const theme = () => run(`({ saved: localStorage.getItem('theme'), page: getComputedStyle(document.body).backgroundColor })`);
     const darkTheme = await theme();
-    if (darkTheme.saved !== 'dark' || darkTheme.page !== 'rgb(11, 11, 11)') problems.push('Dark mode toggle check failed');
+    if (darkTheme.saved !== 'dark' || darkTheme.page !== 'rgb(11, 18, 32)') problems.push('Dark mode toggle check failed');
     console.log('dark', JSON.stringify(darkTheme));
     await run(`document.getElementById('postal').value = '99501'; document.querySelector('.primary').click()`);
     await settle();
@@ -366,14 +366,7 @@ app.whenReady().then(async () => {
     expect(scrolled.y < sideways.y && scrolled.zoom === sideways.zoom, 'in Move mode scrolling goes up and down');
     await snap('37-block-moved');
     await press('Rotate');
-    await press('Top');
-    await sleep(700);
-    expect((await cameraNow()).pitch === 90, 'top view');
-    await snap('38-block-top');
-    await press('Side');
-    await sleep(700);
-    expect((await cameraNow()).pitch === 0, 'side view');
-    await snap('39-block-side');
+    await snap('38-block-rotated-back');
     await key('Home');
     await sleep(700);
     await run(`(() => { const c = ${block}; const b = c.getBoundingClientRect();

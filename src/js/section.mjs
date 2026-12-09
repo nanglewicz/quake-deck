@@ -7,15 +7,19 @@ import {
   parseTriple,
 } from './section-core.mjs';
 import { distanceText } from './plain.mjs';
-import { faultFacts, summaryText } from './simple.mjs';
+import { faultFacts, summaryText, speedText } from './simple.mjs';
 import { createSectionCanvas, NEAR_KM } from './section-draw.mjs';
 import { createBlockCanvas } from './section-3d.mjs';
 import { movementMeanings, plainMovement, MOVEMENTS, TERMS } from './terms.mjs';
 import { el, cssVar, anySignal } from './format.mjs';
 import { onThemeChange } from './theme.mjs';
-import { loadSlabs, slabsIfLoaded, loadRecentFaults } from './extra-data.mjs';
+import { loadSlabs, slabsIfLoaded, loadRecentFaults, loadCrust, crustIfLoaded } from './extra-data.mjs';
 import { slabDepthAt, fillGaps, plateShape, sinkingPlate } from './slab.mjs';
 import { fillSlabGrid, slabSolid } from './slab-body.mjs';
+import { crustDepthAt } from './crust.mjs';
+import {
+  arrowSets, lateralUnknown, rockBoundaryKm, majorPlates, slipSenses, faultParts, faultRake, slipVector, pushArrows, signedDistance, isOnFault, faultSurface, surfaceDistance,
+} from './quake-motion.mjs';
 import { faultsNear, recentFacts, lastMoved } from './recent-faults.mjs';
 
 const ELEVATION_URL = 'https://gis.ngdc.noaa.gov/arcgis/rest/services/DEM_mosaics/DEM_global_mosaic/ImageServer/getSamples';
@@ -36,14 +40,15 @@ const PLATE_REACH_KM = 500;
 /** In 3D, a block this wide on each side shows a sinking plate in proportion to the fault. */
 const PLATE_BLOCK_HALF_KM = 200;
 /** The sizes the Zoom out button steps through after the block that fits the fault. */
-const BLOCK_STEPS = [{ half: 50, depth: 50 }, { half: 150, depth: 150 }, { half: PLATE_BLOCK_HALF_KM, depth: SLAB_SHOWN_KM }];
+const BLOCK_STEPS = [50, 150, PLATE_BLOCK_HALF_KM];
+const STEP_NAMES = ['Fault', 'Neighborhood', 'Region', 'Plate'];
+/** In the plate view, only faults moving at least this fast (mm a year) make up the zone of slices. */
+const ZONE_MIN_RATE = 0.5;
+const RAD = Math.PI / 180;
 /** A plate must cover at least this share of the block to be named, shaded or given arrows. */
 const MIN_PLATE_SHARE = 0.1;
-/** How thick the crust is drawn in the plate view. */
-const CRUST_KM = 35;
 const BOUNDARY_COLOR = '#be123c';
 /** A fault whose bottom is not recorded is drawn this deep, fading out, instead of running off the picture. */
-const TYPICAL_FAULT_KM = 20;
 /** The plate outlines are coarse; a boundary this close to the fault is drawn along it. */
 const PLATE_SNAP_KM = 30;
 const wrap = (lon) => ((((lon + 180) % 360) + 360) % 360) - 180;
@@ -78,6 +83,8 @@ export function createSection({ map, elements, setStatus, unit, card }) {
   const canvas = createSectionCanvas(flatHost, { onView: viewChanged, onPick: pin });
   const block = createBlockCanvas(blockHost, {
     onView: viewChanged, onPick: pin, nearKm: NEAR_KM,
+    // Clicking the dashed box of the step before zooms back in to it.
+    onStep: (step) => zoomBlock(step),
     // Clicking a faint fault line in the block switches that fault on.
     onFault(feature) {
       setFault(feature, true);
@@ -135,6 +142,42 @@ export function createSection({ map, elements, setStatus, unit, card }) {
   }
   const simple = () => !detailsToggle.checked;
   const phoneButton = panel.querySelector('#show-details');
+  // On a wide screen the fault list can be folded away to give the picture the room.
+  const cardsToggle = panel.querySelector('#cards-toggle');
+  /** The heading of the fault list, with a button that folds the list away. */
+  const cardsTitle = () => {
+    const hide = el('button', 'cards-hide', 'Hide ›');
+    hide.type = 'button';
+    hide.title = 'Hide the list of faults to give the picture the room';
+    hide.addEventListener('click', () => cardsToggle.click());
+    const head = el('div', 'cards-head');
+    head.append(el('h3', 'cards-title', 'Faults'), hide);
+    return head;
+  };
+  const cardsTab = panel.querySelector('#cards-tab');
+  cardsTab.addEventListener('click', () => cardsToggle.click());
+  const foldCards = (folded) => {
+    cardsTab.hidden = !folded;
+    panel.classList.toggle('cards-collapsed', folded);
+    cardsToggle.textContent = folded ? 'Show faults' : 'Hide faults';
+    cardsToggle.title = folded ? 'Show the list of faults' : 'Hide the list of faults to give the picture the room';
+    cardsToggle.setAttribute('aria-expanded', String(!folded));
+    window.dispatchEvent(new Event('resize'));
+  };
+  try {
+    foldCards(localStorage.getItem('quakeDeck.cardsFolded') === 'true');
+  } catch {
+    foldCards(false);
+  }
+  cardsToggle.addEventListener('click', () => {
+    const folded = !panel.classList.contains('cards-collapsed');
+    foldCards(folded);
+    try {
+      localStorage.setItem('quakeDeck.cardsFolded', String(folded));
+    } catch {
+      // The choice then lasts only until the app closes.
+    }
+  });
   panel.classList.toggle('simple', simple());
   const isHidden = (feature) => hidden.has(feature);
   /** In 3D only the nearest faults are drawn to begin with; the rest wait to be asked for. */
@@ -201,32 +244,52 @@ export function createSection({ map, elements, setStatus, unit, card }) {
     const shape = faultShape(feature.properties);
     const out = faintTrace(fault);
     const { trace } = out;
+    const parts = faultParts(shape.upper, shape.lowerBest, Math.min(depth, view.crustBase));
     const strike = azimuthOf(trace.at(-1)[0] - trace[0][0], trace.at(-1)[1] - trace[0][1]);
     const lean = sectionDip(shape, strike, shape.direction ?? 90);
     if (!lean) {
       // No recorded angle: a vertical curtain, as deep as such faults usually are.
-      out.plane = { top: trace.map(([e, n]) => [e, n, 0]), bottom: trace.map(([e, n]) => [e, n, -Math.min(depth, TYPICAL_FAULT_KM)]), known: false };
+      const flat = (down) => trace.map(([e, n]) => [e, n, -down]);
+      out.plane = { top: flat(parts.lockedFrom), bottom: flat(Math.min(depth, parts.lockedTo)), deep: flat(Math.min(depth, parts.slidingTo)), surface: flat(0), known: false, parts };
       return out;
     }
     // The plane slopes at right angles to the trace, on the side the dataset names.
     const toward = [strike + 90, strike - 90].sort(
       (a, b) => angleBetween(a, shape.direction ?? a) - angleBetween(b, shape.direction ?? b),
     )[0] * (Math.PI / 180);
-    const top = shape.upper ?? 0;
+    const top = parts.lockedFrom;
     const known = shape.lowerBest !== null;
-    const bottom = Math.min(depth, known ? shape.lowerBest : Math.min(TYPICAL_FAULT_KM, top + (depth - top) * 0.35));
+    const bottom = Math.min(depth, parts.lockedTo);
     const edge = (down) => {
       const reach = offsetAtDepth(down, shape.dipBest);
-      return trace.map(([e, n]) => [e + reach * Math.sin(toward), n + reach * Math.cos(toward), -down]);
+      return trace.map(([e, n]) => {
+        // Where the plane would leave through a wall of the block, it stops at the wall, so the shape is not bent.
+        const [de, dn] = [Math.sin(toward), Math.cos(toward)];
+        const room = Math.min(de > 1e-9 ? (view.box - e) / de : de < -1e-9 ? (-view.box - e) / de : Infinity, dn > 1e-9 ? (view.box - n) / dn : dn < -1e-9 ? (-view.box - n) / dn : Infinity);
+        const use = reach > room && reach > 0 ? (down * Math.max(0, room)) / reach : down;
+        const r = reach > 0 ? (reach * use) / down : 0;
+        return [e + r * de, n + r * dn, -use];
+      });
     };
-    out.plane = { top: edge(top), bottom: edge(bottom), known };
+    out.plane = { top: edge(top), bottom: edge(bottom), deep: edge(Math.min(depth, parts.slidingTo)), surface: edge(0), known, parts };
     return out;
   }
 
-  /** The block sizes the Zoom buttons step through: the fault, then wider and deeper, up to a whole plate scene. */
-  function blockSteps(autoBox) {
-    return [{ half: autoBox, depth: null }, ...BLOCK_STEPS.filter((step) => step.half > autoBox * 1.1)];
+  /**
+   * The four zoom steps: Fault, Neighborhood, Region, Plate. Each is wider and deeper than the one before. The first goes
+   * down to the base of the crust.
+   */
+  function blockSteps(autoBox, crustBase) {
+    const halves = [autoBox];
+    for (const nominal of BLOCK_STEPS) halves.push(Math.max(nominal, Math.ceil(halves.at(-1) * 1.6)));
+    // The first step stops at the base of the crust; deeper steps show the mantle below it.
+    const depths = [crustBase];
+    for (const nominal of [60, 150, SLAB_SHOWN_KM]) depths.push(Math.min(DEEP_KM, Math.max(nominal, Math.ceil((depths.at(-1) * 1.4) / 5) * 5)));
+    return halves.map((half, i) => ({ name: STEP_NAMES[i], half, depth: depths[i] }));
   }
+
+  let crustAsked = false;
+  const loggedRake = new WeakSet();
 
   /** Everything that follows from the selected stretch and how much ground is loaded. */
   function buildView() {
@@ -236,7 +299,14 @@ export function createSection({ map, elements, setStatus, unit, card }) {
     const frame = faultFrame(portion);
     const heading = frame.heading(shape.direction);
     const autoBox = Math.ceil(Math.max(portion.length / 2, autoHalfWidth(shape)) * 1.2);
-    const steps = mode === '3d' ? blockSteps(autoBox) : [{ half: autoBox, depth: null }];
+    // The base of the crust here, from CRUST1.0; 30 km until it arrives or if it is missing.
+    const crustData = crustIfLoaded();
+    if (!crustData && !crustAsked) {
+      crustAsked = true;
+      loadCrust().then(() => mode === '3d' && selected && refresh({})).catch(() => {});
+    }
+    const crustBase = crustDepthAt(crustData, portion.center.lat, portion.center.lon);
+    const steps = mode === '3d' ? blockSteps(autoBox, crustBase) : [{ name: STEP_NAMES[0], half: autoBox, depth: crustBase }];
     const level = Math.min(blockLevel, steps.length - 1);
     const box = steps[level].half;
     const origin = makeSection(portion.center, { lat: portion.center.lat, lon: portion.center.lon + 1 });
@@ -253,7 +323,7 @@ export function createSection({ map, elements, setStatus, unit, card }) {
     }
     const auto = new Set([...away].sort((a, b) => a[1] - b[1]).slice(0, 2).map(([other]) => other));
     return {
-      feature, shape, portion, frame, heading, half, cut, others, steps, level, away, auto, blockFaults,
+      feature, shape, portion, frame, heading, half, cut, others, steps, level, away, auto, blockFaults, crustBase,
       lean: sectionDip(shape, frame.strike, heading),
       split: plateSplit(cut, half, data.plates, 321),
       box, origin,
@@ -284,10 +354,6 @@ export function createSection({ map, elements, setStatus, unit, card }) {
     return out;
   }
 
-  /** Plates that are mostly ocean floor. Their crust is drawn teal like the sinking slab, not tan. */
-  const OCEANIC = new Set(['Pacific', 'Juan de Fuca', 'Cocos', 'Nazca', 'Philippine Sea', 'Caribbean', 'Scotia']);
-  const CRUST_COLORS = ['hsl(34 46% 62%)', 'hsl(22 40% 52%)', 'hsl(46 42% 58%)'];
-
   /** Lines of the plate outlines that run through the block, as runs of [east, north]. */
   function boundaryRuns(names, local, box) {
     const runs = [];
@@ -311,6 +377,56 @@ export function createSection({ map, elements, setStatus, unit, card }) {
     return runs;
   }
 
+  /**
+   * The faults that make up a plate boundary zone, side by side across it, and how fast the crust between them moves
+   * relative to the plate that is held still. Returns null when there is not a real zone.
+   */
+  function zoneModel(local, names, box) {
+    const az = view.frame.strike * RAD;
+    const u = [Math.sin(az), Math.cos(az)];
+    const across = [Math.cos(az), -Math.sin(az)]; // to the right of the strike
+    const acrossOf = ([e, n]) => e * across[0] + n * across[1];
+    const byFault = new Map();
+    for (const run of view.blockFaults) {
+      const rate = parseTriple(run.feature.properties.net_slip_rate);
+      const best = rate ? (rate.best ?? rate.min ?? rate.max) : null;
+      if (best === null || best < ZONE_MIN_RATE) continue;
+      const entry = byFault.get(run.feature) ?? { feature: run.feature, rate: best, runs: [] };
+      entry.runs.push(run.points);
+      byFault.set(run.feature, entry);
+    }
+    const faults = [];
+    for (const entry of byFault.values()) {
+      const all = entry.runs.flat();
+      const longest = entry.runs.reduce((a, b) => (b.length > a.length ? b : a));
+      const heading = azimuthOf(longest.at(-1)[0] - longest[0][0], longest.at(-1)[1] - longest[0][1]);
+      const off = angleBetween(heading, view.frame.strike);
+      // Only faults running along the boundary belong to it.
+      if (off > 35 && off < 145) continue;
+      const position = all.reduce((s, p) => s + acrossOf(p), 0) / all.length;
+      faults.push({ ...entry, position, name: entry.feature.properties.name || 'Unnamed fault' });
+    }
+    faults.sort((a, b) => b.rate - a.rate);
+    const major = faults.slice(0, 8).sort((a, b) => a.position - b.position);
+    if (major.length < 2) return null;
+    const held = names.find((p) => p.name === 'North America') ?? names[names.length - 1];
+    const heldSide = Math.sign(acrossOf([held.east, held.north])) || 1;
+    // Each slice moves by the total rate of the faults between it and the plate held still.
+    const slices = Array.from({ length: major.length + 1 }, (_, j) => {
+      const between = heldSide > 0 ? major.slice(j) : major.slice(0, j);
+      return between.reduce((s, f) => s + f.rate, 0);
+    });
+    const dextral = major.reduce((s, f) => s + (slipSenses(f.feature.properties.slip_type).dextral ? f.rate : 0), 0);
+    const sinistral = major.reduce((s, f) => s + (slipSenses(f.feature.properties.slip_type).sinistral ? f.rate : 0), 0);
+    const sets = arrowSets(dextral >= sinistral ? 'Dextral' : 'Sinistral');
+    const movingSide = heldSide > 0 ? 'left' : 'right';
+    return {
+      u, across, positions: major.map((f) => f.position), slices, heldSide, heldName: held.name,
+      along: sets[movingSide][0] || 1, total: Math.max(...slices, 0.1),
+      faults: major.map((f) => ({ name: f.name, rate: f.rate, runs: f.runs })),
+    };
+  }
+
   /** Everything the 3D block draws, in km east and north of the middle of the stretch. */
   function blockModel() {
     const { portion, shape, heading, lean, box, origin, feature, level } = view;
@@ -330,12 +446,13 @@ export function createSection({ map, elements, setStatus, unit, card }) {
       if (!inside([east, north])) continue;
       const at = relativeToFault(portion.points, quake);
       const fromPlane = at ? planeDistance(sign * at.d, quake.depth, shape, lean?.side ?? 1, DEEP_KM) : null;
-      quakesIn.push({ quake, east, north, fromPlane });
+      quakesIn.push({ quake, east, north, fromPlane, beyond: !at });
     }
-    // The block reaches a little below the fault and the deepest quake near it; each zoom step is deeper still.
-    const deepest = Math.max(shape.lowerBest ?? 0, ...quakesIn.map((q) => q.quake.depth));
-    let depth = Math.min(DEEP_KM, Math.max(15, Math.ceil((deepest * 1.3) / 5) * 5));
-    depth = Math.min(DEEP_KM, Math.max(depth, view.steps[level].depth ?? 0));
+    // Fault view goes down to the base of the crust plus a thin strip of mantle; each zoom step is deeper still.
+    const depth = view.steps[level].depth;
+    // Hard rock above, soft below. The change is deeper when quakes near the fault go deeper.
+    const nearDepths = quakesIn.filter((q) => q.fromPlane !== null && q.fromPlane <= 20).map((q) => q.quake.depth);
+    const rock = { crustBase: view.crustBase, boundary: rockBoundaryKm(nearDepths, view.crustBase), approximate: true };
     // A sinking plate only appears once the block is deep enough to reach it.
     const thick = Math.max(8, Math.min(30, depth * 0.2));
     const sheet = plateView ? slabGrid() : null;
@@ -351,33 +468,38 @@ export function createSection({ map, elements, setStatus, unit, card }) {
     const slabOn = solid && slabToggle.checked;
     let plane = null;
     const known = shape.lowerBest !== null;
-    const bottomDepth = known ? shape.lowerBest : Math.min(depth, TYPICAL_FAULT_KM);
-    if (lean) {
-      // The direction the plane slopes down, the same for the whole stretch.
-      const azimuth = ((heading + (lean.side > 0 ? 0 : 180)) * Math.PI) / 180;
+    const parts = faultParts(shape.upper, shape.lowerBest, rock.crustBase);
+    // The fault plane runs down to where quakes stop (lower_seis_depth), then a fading band to the base of the crust.
+    const strikeNow = view.frame.strike;
+    const dipAzimuth = lean ? (heading + (lean.side > 0 ? 0 : 180)) % 360 : null;
+    const hanging = dipAzimuth !== null && angleBetween(dipAzimuth, (strikeNow + 90) % 360) < 90 ? 'right' : 'left';
+    {
+      const lowerDepth = Math.min(depth, parts.lockedTo);
+      const deepDepth = Math.min(depth, parts.slidingTo);
       const edge = (down) => stretchPoints.map((p) => {
         const [e, n] = local(p);
+        if (!lean) return [e, n, -down];
+        const azimuth = (dipAzimuth * Math.PI) / 180;
+        const [de, dn] = [Math.sin(azimuth), Math.cos(azimuth)];
         const reach = offsetAtDepth(down, shape.dipBest);
-        return [e + reach * Math.sin(azimuth), n + reach * Math.cos(azimuth), -down];
+        // A gently dipping plane stops at the wall of the block, where it would otherwise leave it.
+        const room = Math.min(de > 1e-9 ? (box - e) / de : de < -1e-9 ? (-box - e) / de : Infinity, dn > 1e-9 ? (box - n) / dn : dn < -1e-9 ? (-box - n) / dn : Infinity);
+        const use = reach > room && reach > 0 ? (down * Math.max(0, room)) / reach : down;
+        const r = reach > 0 ? (reach * use) / down : 0;
+        return [e + r * de, n + r * dn, -use];
       });
-      plane = { top: edge(shape.upper ?? 0), bottom: edge(bottomDepth), known };
-    } else {
-      // No recorded angle: a vertical curtain under the trace.
-      plane = { top: stretchPoints.map((p) => [...local(p), 0]), bottom: stretchPoints.map((p) => [...local(p), -bottomDepth]), known: false };
+      plane = { top: edge(lean ? parts.lockedFrom : 0), bottom: edge(lowerDepth), deep: edge(deepDepth), surface: edge(0), known: known && Boolean(lean), parts };
     }
     // The plates in the block. One that covers only a sliver of it is left out.
     let terrain = ground?.grid ? ground : ground === null ? null : undefined;
     let majors = [];
     let boundary = null;
-    let crust = null;
     let arrows = null;
+    let zone = null;
     if (terrain) {
       view.plateCells ??= view.samples.map((p) => plateAt(p, data.plates));
       const cells = view.plateCells;
-      const share = (name) => cells.filter((n) => n === name).length / cells.length;
-      majors = plateView
-        ? [...new Set(cells.filter(Boolean))].filter((name) => share(name) >= MIN_PLATE_SHARE).sort((a, b) => share(b) - share(a)).slice(0, 3)
-        : [];
+      majors = plateView ? majorPlates(cells, MIN_PLATE_SHARE).slice(0, 3) : [];
       const names = majors.map((name) => {
         // Label each plate at the middle of its part of the block.
         const mine = cells.flatMap((n, i) => (n === name ? [local(view.samples[i])] : []));
@@ -391,7 +513,7 @@ export function createSection({ map, elements, setStatus, unit, card }) {
       };
       if (majors.length > 1) boundary = boundaryRuns(majors, local, box);
       // Arrows only for the two plates that meet here, and only if the plate model has them.
-      if (majors.length > 1) {
+      if (majors.length > 1 && level >= 2) {
         const code = (name) => data.plates.find((f) => f.properties.PlateName === name)?.properties.Code;
         const two = names.slice(0, 2);
         const motion = plateMotion(portion.center, two.map((p) => code(p.name)), data.motion);
@@ -406,13 +528,48 @@ export function createSection({ map, elements, setStatus, unit, card }) {
         }
       }
     }
-    if (plateView) {
-      const colorFor = (name, i) => (OCEANIC.has(name) ? 'hsl(190 38% 50%)' : CRUST_COLORS[i % CRUST_COLORS.length]);
-      crust = { thick: CRUST_KM, colors: majors.length ? majors.map(colorFor) : [CRUST_COLORS[0]] };
+    // The plate view of a boundary such as California's: a zone of faults with slices of crust between them.
+    if (level === 3 && majors.length > 1 && boundary?.length && terrain) zone = zoneModel(local, terrain.names, box);
+    // The slices slide in a boundary zone; the plate arrows give way to that.
+    if (zone) arrows = null;
+    const slipType = feature.properties.slip_type;
+    const rateTriple = parseTriple(feature.properties.net_slip_rate);
+    const rate = rateTriple ? (rateTriple.best ?? rateTriple.min ?? rateTriple.max) : null;
+    const motion = {
+      sets: arrowSets(slipType, hanging), strike: strikeNow, hanging, slipType, vertical: Boolean(lean),
+      sidewaysUnknown: lateralUnknown(slipType),
+      senses: slipSenses(slipType),
+      rateText: rate === null ? null : (simple() ? speedText(rate, unit()) : `about ${+rate.toFixed(2)} mm a year`),
+      // Dips toward the hanging side: where the plane lies at a depth, across the fault (km, right of strike positive).
+      reachPerKm: lean ? (hanging === 'right' ? 1 : -1) * offsetAtDepth(1, shape.dipBest) : 0,
+      type: slipType,
+    };
+    // The fault as a plane through the middle of the stretch, which way each side moves, and which quakes are on it.
+    // A fault with no recorded dip is drawn vertical, the right-hand side taken as the hanging side.
+    const rakeInfo = faultRake(feature.properties.average_rake, slipType, feature.properties.catalog_name);
+    const dipDirection = lean ? dipAzimuth : (strikeNow + 90) % 360;
+    const vector = slipVector(strikeNow, lean ? shape.dipBest : 90, rakeInfo.rake, dipDirection);
+    if (rakeInfo.conflict && !loggedRake.has(feature)) {
+      loggedRake.add(feature);
+      console.info(`Rake of ${feature.properties.name || 'unnamed fault'} contradicts its slip type (${slipType}); drawn from the slip type.`);
+    }
+    // The surface the block is cut along follows the drawn trace, not just its average direction.
+    const surface = vector ? faultSurface(stretchPoints.map(local), lean ? shape.dipBest : 90, dipDirection) : null;
+    const slip = {
+      vector, plane: vector?.plane ?? null, surface, rake: rakeInfo, parts, push: vector ? pushArrows(vector, rakeInfo.rake) : null,
+      extent: portion.length, dipKnown: Boolean(lean),
+    };
+    for (const q of quakesIn) {
+      const spot = [q.east, q.north, -q.quake.depth];
+      q.signed = vector ? (surface ? surfaceDistance(surface, spot) : signedDistance(vector.plane, spot)) : null;
+      q.onFault = Boolean(vector) && !q.beyond && isOnFault(q.signed);
     }
     return {
+      slip,
       slabSolid: slabOn ? solid : null, slabName: sinking?.name ?? null, slabTopAt: slabOn ? solid.depthAt : null,
-      crust, boundary, arrows, level, levels: view.steps.length,
+      rock, motion, zone, boundary, arrows, level, levels: view.steps.length, stepName: view.steps[level].name,
+      prev: level > 0 ? { half: view.steps[level - 1].half, depth: view.steps[level - 1].depth, name: view.steps[level - 1].name } : null,
+      center: [0, 0], rotate: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
       heading, name: feature.properties.name || 'Unnamed fault', half: box, depth, exaggeration: Number(exaggeration.value),
       showSurface: simple() || surfaceToggle.checked, terrain, plane, simple: simple(), unit: unit(),
       others: view.blockFaults.map((fault) => {
@@ -524,7 +681,7 @@ export function createSection({ map, elements, setStatus, unit, card }) {
     const depths = (info.points ?? []).filter(Boolean).map((p) => p[1]);
     const range = depths.length ? ` Along this cut its top is about ${distanceText(Math.min(...depths), unit())} to ${distanceText(Math.max(...depths), unit())} underground.` : '';
     const name = info.name ?? sinkingPlate(info.region).name;
-    return `The teal slab is the ${name}, sliding down beneath its neighbour. Plates are giant pieces of Earth's outer shell. Faults are small cracks inside a plate.${range}`;
+    return `The slate-blue slab is the ${name}, sliding down beneath its neighbour. Plates are giant pieces of Earth's outer shell. Faults are small cracks inside a plate.${range}`;
   }
 
   /** Where the two plates part, as [distance from fault, depth] points. null depth means the sky. */
@@ -545,10 +702,10 @@ export function createSection({ map, elements, setStatus, unit, card }) {
     return { left, right, path, offset: x, followsFault };
   }
 
-  function update({ fresh = false, reframe = false } = {}) {
+  function update({ fresh = false, reframe = false, ratio = 1 } = {}) {
     if (!view) return;
     if (mode === '3d') {
-      block.render(blockModel(), { fresh, reframe });
+      block.render(blockModel(), { fresh, reframe, ratio });
       syncZoomButtons();
       return;
     }
@@ -559,7 +716,7 @@ export function createSection({ map, elements, setStatus, unit, card }) {
     view.plate = plate;
     if (fresh) {
       // Home framing: the fault and the quakes close by.
-      const homeHalf = autoHalfWidth(shape);
+      const homeHalf = Math.ceil(Math.max(portion.length / 2, autoHalfWidth(shape)) * 1.2);
       const deepest = Math.max(shape.lowerBest ?? 0, ...near.filter((q) => Math.abs(q.x) <= homeHalf).map((q) => q.quake.depth));
       view.home = { x0: -homeHalf, x1: homeHalf, depth: Math.min(DEEP_KM, Math.max(15, Math.ceil((deepest * 1.2) / 5) * 5)) };
       // Where a plate sinks beneath the cut, the picture goes deep enough to show it.
@@ -579,9 +736,10 @@ export function createSection({ map, elements, setStatus, unit, card }) {
     canvas.render({
       home: view.home, name: feature.properties.name || 'Unnamed fault', fault: feature.properties, shape,
       strike: frame.strike, heading, length: portion.total, quakes: near,
+      crustBase: view.crustBase,
       others: view.others.filter((hit) => !isHidden(hit.feature)).map((hit) => ({ ...hit, focus: simple() && hit.feature === focused })), showFault: !isHidden(feature), simple: simple(), unit: unit(),
       ends: [compassName(heading + 180), compassName(heading)],
-      elevation: ground?.grid ? undefined : ground, plates: plateModel(), trueScale: !simple() && trueScale.checked,
+      elevation: ground?.grid ? undefined : ground, plates: plateModel(), trueScale: trueScale.checked,
       slab: slabToggle.checked ? plate : null,
     }, { fresh });
   }
@@ -594,7 +752,7 @@ export function createSection({ map, elements, setStatus, unit, card }) {
     const plates = block3d ? null : plateModel();
     if (simple()) {
       title.textContent = feature.properties.name || 'Unnamed fault';
-      note.textContent = [summaryText(seen.shown, shape.drawable ? seen.onPlane : null), view.plate && slabToggle.checked ? `The teal slab is the ${view.plate.name ?? 'plate'} sinking beneath here.` : '', block3d ? `Showing about ${distanceText(view.box * 2, unit())} across.` : ''].filter(Boolean).join(' ');
+      note.textContent = [summaryText(seen.shown, shape.drawable ? seen.onPlane : null), view.plate && slabToggle.checked ? `The slate-blue slab is the ${view.plate.name ?? 'plate'} sinking beneath here.` : '', block3d ? `Showing about ${distanceText(view.box * 2, unit())} across.` : ''].filter(Boolean).join(' ');
       note.title = note.textContent;
       return;
     }
@@ -638,8 +796,8 @@ export function createSection({ map, elements, setStatus, unit, card }) {
       });
     }
     const line = portion.points.map(place);
-    L.polyline(line, { ...style, color: cssVar('--fault'), weight: 18, opacity: 0.22 }).addTo(shapes);
-    L.polyline(line, { ...style, color: cssVar('--fault'), weight: 6, opacity: 1 }).addTo(shapes);
+    L.polyline(line, { ...style, color: cssVar('--fault-selected'), weight: 18, opacity: 0.22 }).addTo(shapes);
+    L.polyline(line, { ...style, color: cssVar('--fault-selected'), weight: 6, opacity: 1 }).addTo(shapes);
 
     // The tag sits above the northern end, clear of the cut line through the middle.
     const [first, last] = [portion.points[0], portion.points.at(-1)];
@@ -862,7 +1020,7 @@ export function createSection({ map, elements, setStatus, unit, card }) {
       return row;
     };
     const explain = plateExplainer();
-    const items = [el('h3', 'cards-title', 'Faults'), el('p', 'muted', 'Check a box to show a fault. Tap its name to learn about it.'), ...(explain ? [el('p', 'plate-note', explain)] : []), entry(view.feature, null)];
+    const items = [cardsTitle(), el('p', 'muted', 'Check a box to show a fault. Tap its name to learn about it.'), ...(explain ? [el('p', 'plate-note', explain)] : []), entry(view.feature, null)];
     if (others.size) {
       const all = el('label', 'switch fault-all');
       all.append(visibilityBox([...others.keys()], 'Show or hide all other faults'), `Show other faults (${others.size})`);
@@ -932,11 +1090,13 @@ export function createSection({ map, elements, setStatus, unit, card }) {
     items.push(el('p', 'muted', mode === '3d'
       ? 'Drag to rotate, right-drag to move, scroll to zoom. Double-click to centre on a point. Fault shapes are estimates.'
       : 'Drag to pan, scroll to zoom. Fault and plate shapes are estimates. Blue marks land below sea level.'));
-    cards.replaceChildren(el('h3', 'cards-title', 'Faults'), el('p', 'muted', 'Check a box to show that fault in the picture.'), ...items);
+    cards.replaceChildren(cardsTitle(), el('p', 'muted', 'Check a box to show that fault in the picture.'), ...items);
   }
 
+  let mapBefore = null; // where the map was before the Underground View zoomed it, so closing can put it back
   /** Zooms the map so the selected stretch fills it from edge to edge. */
   function frameStretch(portion) {
+    mapBefore ??= { center: leaflet.getCenter(), zoom: leaflet.getZoom() };
     const bounds = L.latLngBounds(portion.points.map((p) => latLng(p, portion.center.lon)));
     // Allow in-between zoom levels, or the fit would round down and leave it small.
     const snap = leaflet.options.zoomSnap;
@@ -957,7 +1117,7 @@ export function createSection({ map, elements, setStatus, unit, card }) {
   }
 
   /** Rebuilds the view after a pick, a handle drag, or a need for more ground. */
-  async function refresh({ fresh = false, fit = false, reframe = false } = {}) {
+  async function refresh({ fresh = false, fit = false, reframe = false, ratio = 1 } = {}) {
     if (!selected) return;
     pin();
     clearTimeout(widen);
@@ -983,7 +1143,7 @@ export function createSection({ map, elements, setStatus, unit, card }) {
     if (fresh) seen = null;
     panel.hidden = !visible;
     map.resize();
-    update({ fresh, reframe });
+    update({ fresh, reframe, ratio });
     drawShapes();
     placeHandles();
     if (fit) frameStretch(view.portion);
@@ -1008,7 +1168,7 @@ export function createSection({ map, elements, setStatus, unit, card }) {
   /** Starts over on the selected stretch, framed at home. */
   function open({ fit = false } = {}) {
     const shape = faultShape(selected.feature.properties);
-    selected.half = Math.min(MAX_HALF_KM, autoHalfWidth(shape) * 2);
+    selected.half = Math.min(MAX_HALF_KM, Math.max(autoHalfWidth(shape) * 2, Math.ceil(stretch().length * 0.8)));
     view = null;
     ground = undefined;
     flatHost.hidden = mode === '3d';
@@ -1216,6 +1376,10 @@ export function createSection({ map, elements, setStatus, unit, card }) {
     map.dimFaults(false);
     panel.hidden = true;
     map.resize();
+    if (mapBefore) {
+      leaflet.setView(mapBefore.center, mapBefore.zoom, { animate: false });
+      mapBefore = null;
+    }
   }
   closeButton.addEventListener('click', close);
   views.addEventListener('click', (event) => {
@@ -1227,19 +1391,23 @@ export function createSection({ map, elements, setStatus, unit, card }) {
   });
   const zoomOut = panel.querySelector('#block-out');
   const zoomIn = panel.querySelector('#block-in');
+  const stepLabel = panel.querySelector('#block-step');
   /** Steps the 3D block to a bigger or smaller piece of ground. */
   function zoomBlock(step) {
     if (!selected || !view || mode !== '3d') return;
+    const before = view.steps[view.level].half;
     blockLevel = Math.max(0, Math.min(view.steps.length - 1, view.level + step));
-    refresh({ reframe: true });
+    // The new block first appears at the size the old one had, then eases to its own.
+    refresh({ reframe: true, ratio: view.steps[blockLevel].half / before });
   }
   function syncZoomButtons() {
     if (!view) return;
     const [smaller, bigger] = [view.steps[view.level - 1], view.steps[view.level + 1]];
     zoomIn.disabled = !smaller;
     zoomOut.disabled = !bigger;
-    zoomIn.title = smaller ? `Show a smaller piece of ground, about ${distanceText(smaller.half * 2, unit())} across` : 'This is the closest view';
-    zoomOut.title = bigger ? `Show more ground, about ${distanceText(bigger.half * 2, unit())} across` : 'This is the widest view';
+    zoomIn.title = smaller ? `Zoom in to the ${smaller.name} step, about ${distanceText(smaller.half * 2, unit())} across` : 'This is the closest step';
+    zoomOut.title = bigger ? `Zoom out to the ${bigger.name} step, about ${distanceText(bigger.half * 2, unit())} across` : 'This is the widest step';
+    stepLabel.textContent = `${view.steps[view.level].name} · step ${view.level + 1} of ${view.steps.length}`;
   }
   zoomOut.addEventListener('click', () => zoomBlock(1));
   zoomIn.addEventListener('click', () => zoomBlock(-1));
@@ -1273,6 +1441,34 @@ export function createSection({ map, elements, setStatus, unit, card }) {
       pin();
       quakes = next;
       update();
+    },
+    /** For the automated checks: what the 2D and 3D pictures each use for the same earthquakes. */
+    debug() {
+      if (!view) return null;
+      const two = new Map(nearbyQuakes().map((q) => [q.quake.id, q]));
+      const model = blockModel();
+      const three = new Map(model.quakes.map((q) => [q.quake.id, q]));
+      const ids = new Set([...two.keys(), ...three.keys()]);
+      const dense = pointsAlong(view.portion.points, 2000);
+      const R = 6371.0088;
+      const hav = (p, q) => {
+        const h = Math.sin(((q.lat - p.lat) * RAD) / 2) ** 2 + Math.cos(p.lat * RAD) * Math.cos(q.lat * RAD) * Math.sin(((q.lon - p.lon) * RAD) / 2) ** 2;
+        return 2 * R * Math.asin(Math.sqrt(h));
+      };
+      return {
+        stretchKm: view.portion.length, half2D: view.half, box3D: view.box, level: view.level,
+        quakes: [...ids].map((id) => {
+          const q = (two.get(id) ?? three.get(id)).quake;
+          const at = relativeToFault(view.portion.points, q);
+          return {
+            id, mag: q.mag, depth: q.depth, lat: q.lat, lon: q.lon,
+            trueKm: Math.min(...dense.map((p) => hav(p, q))),
+            along: at ? at.u : null, acrossFromTrace: at ? at.d : null,
+            in2D: two.has(id), x2D: two.get(id)?.x ?? null, plane2D: two.get(id)?.fromPlane ?? null,
+            in3D: three.has(id), east: three.get(id)?.east ?? null, north: three.get(id)?.north ?? null, plane3D: three.get(id)?.fromPlane ?? null,
+          };
+        }),
+      };
     },
     setReplay(frame) {
       canvas.setReplay(frame);

@@ -8,6 +8,7 @@ import { el, magText, depthText, shortTime, cssVar, depthColors } from './format
 import { distanceText } from './plain.mjs';
 import { kmPer } from './simple.mjs';
 import { plateShape } from './slab.mjs';
+import { faultParts } from './quake-motion.mjs';
 import { onThemeChange } from './theme.mjs';
 
 const LEFT = 52;
@@ -20,7 +21,6 @@ const FONT = '12px "Inter Variable", system-ui, -apple-system, "Segoe UI", sans-
 /** Quakes this close to the modeled plane count as "on the fault". */
 export const NEAR_KM = 3;
 /** A fault whose bottom is not recorded is drawn this deep, fading out, rather than running off the picture. */
-const TYPICAL_FAULT_KM = 20;
 
 /** A round step giving about `count` ticks. */
 function niceTicks(lo, hi, count) {
@@ -147,7 +147,8 @@ export function createSectionCanvas(container, { onView, onPick }) {
     const per = kmPer(unit);
     const ink = cssVar('--ink');
     const muted = cssVar('--muted');
-    const faultColor = cssVar('--fault');
+    const otherColor = cssVar('--fault');
+    const faultColor = cssVar('--fault-selected');
     const surfaceColor = cssVar('--surface');
     area = { left: LEFT, top: TOP, right: width - RIGHT, bottom: height - BOTTOM };
     const plotW = area.right - area.left;
@@ -227,7 +228,7 @@ export function createSectionCanvas(container, { onView, onPick }) {
       const step = Math.max(24, (floor - seaY) / 4);
       for (let i = 0; i < 4; i++) {
         ctx.globalAlpha = 0.07 * (i + 1);
-        ctx.fillStyle = '#6b3f1d';
+        ctx.fillStyle = cssVar('--rock-mantle');
         ctx.beginPath();
         const top = seaY + step * (i + 0.4);
         ctx.moveTo(first, floor);
@@ -258,7 +259,7 @@ export function createSectionCanvas(container, { onView, onPick }) {
 
     const shape_ = model.slab ? plateShape(model.slab.points) : null;
     if (shape_) {
-      // A plate sinking beneath the cut: a thick teal slab running from the seafloor down into the earth.
+      // A plate sinking beneath the cut: a thick slate-blue slab running from the seafloor down into the earth.
       const { down, ordered, trench } = shape_;
       const thick = Math.max(10, Math.min(40, home.depth * 0.18));
       const farEdge = down > 0 ? view.x0 - 50 : view.x1 + 50;
@@ -277,8 +278,8 @@ export function createSectionCanvas(container, { onView, onPick }) {
       });
       const body = [...flatTop, ...slabTop];
       const underside = [...flatBottom, ...slabBottom];
-      const teal = 'hsl(190 55% 44%)';
-      const tealEdge = 'hsl(195 65% 22%)';
+      const teal = cssVar('--slab');
+      const tealEdge = cssVar('--slab-edge');
       ctx.globalAlpha = 0.95;
       polygon([...body, ...[...underside].reverse()], teal);
       ctx.globalAlpha = 1;
@@ -373,13 +374,15 @@ export function createSectionCanvas(container, { onView, onPick }) {
         const weight = hit.focus ? 2.5 : 1;
         if (lean) {
           const top = hit.shape.upper ?? 0;
-          const bottom = hit.shape.lowerBest ?? Math.min(TYPICAL_FAULT_KM, top + (home.depth - top) * 0.35);
+          const parts = faultParts(hit.shape.upper, hit.shape.lowerBest, model.crustBase ?? 30);
+          const bottom = parts.lockedTo;
           const at = (depth) => x(v + lean.side * offsetAtDepth(depth, lean.apparent(hit.shape.dipBest)));
-          if (top > 0) line(x(v), surfaceAt(v), at(top), yDepth(top), faultColor, weight, [2, 3]);
-          line(at(top), top > 0 ? yDepth(top) : surfaceAt(v), at(bottom), yDepth(bottom), faultColor, 1.5 * weight, hit.shape.lowerBest === null ? [6, 5] : []);
+          if (top > 0) line(x(v), surfaceAt(v), at(top), yDepth(top), otherColor, weight, [2, 3]);
+          line(at(top), top > 0 ? yDepth(top) : surfaceAt(v), at(bottom), yDepth(bottom), otherColor, 1.5 * weight, hit.shape.lowerBest === null ? [6, 5] : []);
+          if (parts.slidingTo > bottom) fadeLine(at(bottom), yDepth(bottom), at(parts.slidingTo), yDepth(parts.slidingTo), otherColor, 1.2 * weight);
           targets.push({ x1: x(v), y1: surfaceAt(v), x2: at(bottom), y2: yDepth(bottom), other: hit });
         } else {
-          line(x(v), surfaceAt(v), x(v), surfaceAt(v) + 18, faultColor, 1.5 * weight, [3, 3]);
+          line(x(v), surfaceAt(v), x(v), surfaceAt(v) + 18, otherColor, 1.5 * weight, [3, 3]);
           targets.push({ x1: x(v), y1: surfaceAt(v), x2: x(v), y2: surfaceAt(v) + 18, other: hit });
         }
         ctx.globalAlpha = 1;
@@ -402,19 +405,20 @@ export function createSectionCanvas(container, { onView, onPick }) {
       if (lean) {
         const top = shape.upper ?? 0;
         const known = shape.lowerBest !== null;
-        // An unrecorded bottom runs off the picture, dashed.
-        const bottom = known ? shape.lowerBest : Math.min(TYPICAL_FAULT_KM, Math.max(home.depth, view.depth));
+        // The locked part is solid, or dashed when its bottom is only assumed (15 km); below it the sliding part fades out by the base of the crust.
+        const parts = faultParts(shape.upper, shape.lowerBest, model.crustBase ?? 30);
+        const bottom = parts.lockedTo;
         const at = (depth, dip = shape.dipBest) => x(lean.side * offsetAtDepth(depth, lean.apparent(dip)));
         const { min, max } = shape.dip ?? {};
         if (known && !shape.vertical && Number.isFinite(min) && Number.isFinite(max) && min !== max) {
           ctx.globalAlpha = 0.2;
-          polygon([[at(top, min), yDepth(top)], [at(bottom, min), yDepth(bottom)], [at(bottom, max), yDepth(bottom)], [at(top, max), yDepth(top)]], faultColor);
+          polygon([[at(top, min), yDepth(top)], [at(bottom, min), yDepth(bottom)], [at(bottom, max), yDepth(bottom)], [at(top, max), yDepth(top)]], otherColor);
           ctx.globalAlpha = 1;
         }
         const startY = top > 0 ? yDepth(top) : surface;
         if (top > 0) line(x0, surface, at(top), startY, faultColor, 2, [4, 4]);
-        if (known) line(at(top), startY, at(bottom), yDepth(bottom), faultColor, 4);
-        else fadeLine(at(top), startY, at(bottom), yDepth(bottom), faultColor, 4);
+        line(at(top), startY, at(bottom), yDepth(bottom), faultColor, 4, known ? [] : [8, 6]);
+        if (parts.slidingTo > bottom) fadeLine(at(bottom), yDepth(bottom), at(parts.slidingTo), yDepth(parts.slidingTo), faultColor, 4);
         targets.push({ x1: at(top), y1: startY, x2: at(bottom), y2: yDepth(bottom), selected: true });
         if (known) line(at(bottom) - 9, yDepth(bottom), at(bottom) + 9, yDepth(bottom), faultColor, 2);
 
@@ -579,7 +583,7 @@ export function createSectionCanvas(container, { onView, onPick }) {
       const keyY = area.bottom - 40;
       ctx.save();
       ctx.globalAlpha = 0.9;
-      polygon([[keyX, keyY - 6], [keyX + 20, keyY - 6], [keyX + 20, keyY + 6], [keyX, keyY + 6]], 'hsl(190 55% 44%)');
+      polygon([[keyX, keyY - 6], [keyX + 20, keyY - 6], [keyX + 20, keyY + 6], [keyX, keyY + 6]], cssVar('--slab'));
       ctx.globalAlpha = 1;
       text("Plate: a giant slab of Earth's shell", keyX + 28, keyY, { halo: true });
       line(keyX, keyY + 22, keyX + 20, keyY + 22, faultColor, 3);

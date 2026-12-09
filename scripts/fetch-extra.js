@@ -2,7 +2,9 @@
 // the app works without them and simply leaves those layers out.
 //  - USGS Slab2 depth contours of subducting plates (public domain), from ScienceBase.
 //  - USGS Quaternary Fault and Fold Database: faults that moved recently (public domain).
+//  - CRUST1.0 (Laske and others): how thick the crust is, one value per degree, for the base of the crust.
 const fs = require('node:fs');
+const zlib = require('node:zlib');
 const path = require('node:path');
 
 const DATA = path.join(__dirname, '..', 'data');
@@ -105,9 +107,41 @@ async function qfaults() {
   console.log(`\nWrote ${faults.size} recently active US faults (${(fs.statSync(out).size / 1e6).toFixed(1)} MB)`);
 }
 
+/** Reads the first file out of a small .zip. */
+function firstZipFile(buf) {
+  let end = buf.length - 22;
+  while (end >= 0 && buf.readUInt32LE(end) !== 0x06054b50) end--;
+  if (end < 0) throw new Error('Not a zip file');
+  const entry = buf.readUInt32LE(end + 16);
+  const method = buf.readUInt16LE(entry + 10);
+  const size = buf.readUInt32LE(entry + 20);
+  const local = buf.readUInt32LE(entry + 42);
+  const start = local + 30 + buf.readUInt16LE(local + 26) + buf.readUInt16LE(local + 28);
+  const data = buf.subarray(start, start + size);
+  return method === 0 ? data : zlib.inflateRawSync(data);
+}
+
+/** CRUST1.0 crust thickness, one value per degree, stored as tenths of a km. */
+async function crust() {
+  const res = await fetch('https://igppweb.ucsd.edu/~gabi/crust1/crsthk.xyz.zip');
+  if (!res.ok) throw new Error(`HTTP ${res.status} for the crust thickness`);
+  const rows = firstZipFile(Buffer.from(await res.arrayBuffer())).toString('utf8').trim().split(/\r?\n/);
+  // Lines of "longitude latitude thickness"; 360 columns by 180 rows, north to south.
+  const v = new Array(360 * 180).fill(300);
+  for (const row of rows) {
+    const [lon, lat, km] = row.trim().split(/\s+/).map(Number);
+    const [x, y] = [Math.round(lon + 179.5), Math.round(89.5 - lat)];
+    if (x >= 0 && x < 360 && y >= 0 && y < 180 && Number.isFinite(km)) v[y * 360 + x] = Math.round(km * 10);
+  }
+  const out = path.join(DATA, 'crust.json');
+  fs.writeFileSync(out, JSON.stringify({ w: 360, h: 180, v }));
+  console.log(`Wrote crust thickness for ${rows.length} places (${(fs.statSync(out).size / 1e3).toFixed(0)} KB)`);
+}
+
+
 (async () => {
   fs.mkdirSync(DATA, { recursive: true });
-  for (const [name, job] of [['plate depth data', slabs], ['recent US fault data', qfaults]]) {
+  for (const [name, job] of [['plate depth data', slabs], ['recent US fault data', qfaults], ['crust thickness data', crust]]) {
     try {
       await job();
     } catch (err) {

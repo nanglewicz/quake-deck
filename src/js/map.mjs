@@ -274,8 +274,8 @@ export function createMap(container, { onSelect, context }) {
       if (!area) return;
       if (area.features) {
         // A wide pale band under the fault lines marks the chosen system.
-        L.polyline(faultPaths(area), { color: cssVar('--accent'), weight: 9, opacity: 0.45, interactive: false }).addTo(areaLayer);
-        L.polyline(faultPaths(area), { color: cssVar('--fault'), weight: 2.5, interactive: false }).addTo(areaLayer);
+        L.polyline(faultPaths(area), { color: cssVar('--fault-selected'), weight: 9, opacity: 0.45, interactive: false }).addTo(areaLayer);
+        L.polyline(faultPaths(area), { color: cssVar('--fault-selected'), weight: 2.5, interactive: false }).addTo(areaLayer);
         return;
       }
       L.circle([area.lat, area.lon], {

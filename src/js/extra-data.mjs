@@ -22,5 +22,8 @@ function load(name, file) {
 
 export const loadSlabs = () => load('plate depth', 'slabs.json');
 export const loadRecentFaults = () => load('recent fault', 'qfaults.json');
+export const loadCrust = () => load('crust thickness', 'crust.json');
+/** The crust thickness grid if it has already been read, otherwise null. */
+export const crustIfLoaded = () => cache['crust thickness']?.value ?? null;
 /** The plate depth data if it has already been read, otherwise null. */
 export const slabsIfLoaded = () => cache['plate depth']?.value ?? null;

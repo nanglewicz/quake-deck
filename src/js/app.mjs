@@ -88,7 +88,6 @@ function readFilters() {
       radius: Number($('radius').value),
       unit: $('unit').value,
     },
-    source: $('source').value,
     magnitude: {
       enabled: $('mag-min').value !== '' || $('mag-max').value !== '',
       min: $('mag-min').value,
@@ -283,7 +282,7 @@ async function search({ background = false } = {}) {
     const area = (await faultArea(filters.fault)) ?? (await lookupArea(filters.postal, signal));
     const search_ = { window: unionWindow(windows), magnitude, area };
     // EMSC is a bonus: if it cannot be reached, the USGS list is still shown.
-    const emscRequest = filters.source === 'usgs' ? null : fetch(buildEmscUrl(search_), { signal }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))).then(parseEmsc);
+    const emscRequest = fetch(buildEmscUrl(search_), { signal }).then((r) => (r.ok ? r.json() : Promise.reject(new Error(`HTTP ${r.status}`)))).then(parseEmsc);
     emscRequest?.catch(() => {});
     const res = await fetch(buildQueryUrl(search_), { signal });
     if (!res.ok) throw new Error(`USGS request failed (HTTP ${res.status}).`);
@@ -478,7 +477,6 @@ function setView(view) {
   $('map').hidden = view !== 'map';
   $('chart').hidden = view !== 'chart';
   $('faults-control').hidden = view !== 'map';
-  $('layers-control').hidden = view !== 'map';
   $('playbar').hidden = view !== 'map';
   $('depth-view').hidden = view !== 'map';
   player.stop();
@@ -565,23 +563,15 @@ $('faults').addEventListener('change', async (e) => {
   } catch (err) {
     e.target.checked = false;
     setStatus(err.message, true);
+    return;
+  }
+  // The plates that dive underground come with the fault lines; they load on first use and are optional.
+  try {
+    map.showSlabs(await loadSlabs(), e.target.checked);
+  } catch {
+    // Without the plate data the fault lines still work.
   }
 });
-// Optional layers, read from their data files the first time they are switched on.
-for (const [id, key, load, apply] of [
-  ['slabs', 'slabs-key', loadSlabs, (data, on) => map.showSlabs(data, on)],
-]) {
-  $(id).addEventListener('change', async (e) => {
-    $(key).hidden = !e.target.checked;
-    try {
-      apply(await load(), e.target.checked);
-    } catch (err) {
-      e.target.checked = false;
-      $(key).hidden = true;
-      setStatus(err.message, true);
-    }
-  });
-}
 $('sort').addEventListener('change', () => renderList(visibleQuakes()));
 $('list').addEventListener('click', (e) => {
   const button = e.target.closest('.quake');
@@ -765,12 +755,16 @@ $('reset-view').addEventListener('click', reset);
 
 /** Used by the automated checks. */
 export const testHooks = {
+  /** What the 2D and 3D pictures each use for the same earthquakes. */
+  sectionDebug: () => section.debug(),
   /** Where a map position is on screen right now. */
   screenPoint(latLng) {
     const box = $('map').getBoundingClientRect();
     const point = map.leaflet.latLngToContainerPoint(latLng);
     return { x: box.x + point.x, y: box.y + point.y };
   },
+  /** The map's centre and zoom. */
+  mapView: () => ({ center: map.leaflet.getCenter(), zoom: map.leaflet.getZoom() }),
   center(latLng) {
     map.leaflet.setView(latLng, 11, { animate: false });
   },

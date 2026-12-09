@@ -34,6 +34,15 @@ async function main() {
   fs.writeFileSync(OUT, JSON.stringify({ type: 'FeatureCollection', features }));
   console.log(`Wrote ${features.length} faults to ${OUT} (${(fs.statSync(OUT).size / 1e6).toFixed(1)} MB)`);
 
+  // Some catalogs use a rake convention 180 degrees from the rest (see RAKE_CORRECTIONS). Report how often each catalog's
+  // rakes contradict its slip type, and warn if a corrected catalog no longer does: then the correction must go.
+  const { rakeContradictions, rakeCorrectionWarnings } = await import('../src/js/quake-motion.mjs');
+  const rates = rakeContradictions(features);
+  for (const [name, { withRake, contradicting, rate }] of Object.entries(rates).sort((a, b) => b[1].rate - a[1].rate)) {
+    if (contradicting) console.log(`  rake contradicts slip type: ${name}: ${contradicting} of ${withRake} (${Math.round(rate * 100)}%)`);
+  }
+  for (const warning of rakeCorrectionWarnings(rates)) console.warn(`WARNING: ${warning}`);
+
   const plates = await fetch(PLATES_URL);
   if (!plates.ok) throw new Error(`Plate download failed: HTTP ${plates.status}`);
   const outlines = await plates.json();

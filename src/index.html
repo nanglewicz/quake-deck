@@ -79,16 +79,6 @@
     </fieldset>
 
     <fieldset>
-      <div class="filter-title">Reports from</div>
-      <div class="fields">
-        <select id="source" aria-label="Where earthquake reports come from">
-          <option value="both" selected>USGS and EMSC (most complete)</option>
-          <option value="usgs">USGS only</option>
-        </select>
-      </div>
-    </fieldset>
-
-    <fieldset>
       <div class="filter-title">Time</div>
       <div class="fields">
         <select id="preset" aria-label="Time range">
@@ -158,20 +148,7 @@
         </div>
         <div class="layer-controls">
           <button type="button" id="depth-view" aria-pressed="false" title="Click part of a fault to see the ground beneath it">Underground View</button>
-        <label class="switch" id="faults-control"><input type="checkbox" id="faults"> <i class="fault-key"></i> Fault lines</label>
-        <details id="layers-control" class="layers">
-          <summary>More layers</summary>
-          <div class="layers-panel">
-            <label class="switch"><input type="checkbox" id="slabs"> Where plates dive underground</label>
-            <div class="layer-key" id="slabs-key" hidden>
-              <span>In some places one of Earth's plates slides down beneath another. Each line shows how far underground the top of the sinking plate is. Zoom in for labels.</span>
-              <span><i class="swatch" style="background:hsl(190 55% 68%)"></i> 40 km down</span>
-              <span><i class="swatch" style="background:hsl(190 55% 50%)"></i> 100 km down</span>
-              <span><i class="swatch" style="background:hsl(190 60% 35%)"></i> 200 km down</span>
-              <span><i class="swatch" style="background:hsl(195 65% 21%)"></i> 300 km down</span>
-            </div>
-          </div>
-        </details>
+        <label class="switch" id="faults-control" title="Show fault lines, and the plates that dive underground"><input type="checkbox" id="faults"> <i class="fault-key"></i> Faults <i class="plate-key"></i> Plates</label>
         </div>
       </div>
       <div class="stage">
@@ -190,27 +167,30 @@
             <button type="button" data-view-fault="across" aria-pressed="true" title="Cut across the fault">2D</button>
             <button type="button" data-view-fault="3d" aria-pressed="false">3D</button>
           </div>
-          <div class="segmented" data-for="3d" role="group" aria-label="How much ground to show" hidden>
-            <button type="button" id="block-out" title="Show more ground">Zoom out</button>
-            <button type="button" id="block-in" title="Show less ground">Zoom in</button>
+          <div class="segmented block-steps" data-for="3d" role="group" aria-label="How much ground to show" hidden>
+            <button type="button" id="block-out" title="Zoom out">−</button>
+            <span id="block-step" class="step-label" aria-live="polite"></span>
+            <button type="button" id="block-in" title="Zoom in">+</button>
           </div>
           <label class="switch" title="Show measurements, technical terms and more controls"><input type="checkbox" id="section-details"> Expert details</label>
-          <label class="switch" data-for="flat" data-detail><input type="checkbox" id="section-true"> True scale</label>
+          <label class="switch" data-for="flat" data-detail><input type="checkbox" id="section-true" checked> True scale</label>
           <label data-for="3d" data-detail hidden>Vertical
             <select id="section-tall">
-              <option value="1">×1</option>
-              <option value="2" selected>×2</option>
+              <option value="1" selected>×1</option>
+              <option value="2">×2</option>
               <option value="4">×4</option>
             </select>
           </label>
           <label class="switch" data-for="3d" data-detail hidden><input type="checkbox" id="section-surface" checked> Ground surface</label>
           <label class="switch" id="section-slab-label" hidden title="Shows the top of a plate that dives beneath here"><input type="checkbox" id="section-slab" checked> Sinking plate</label>
           <button type="button" id="show-details" aria-pressed="false">About</button>
+          <button type="button" id="cards-toggle" aria-expanded="true" aria-controls="section-cards" title="Hide the list of faults to give the picture the room">Hide faults</button>
           <button type="button" id="section-close">Close</button>
         </header>
         <div class="body">
           <div id="section-plot"></div>
           <div id="section-cards"></div>
+          <button type="button" id="cards-tab" title="Show the list of faults" hidden>‹ Faults</button>
         </div>
       </section>
       <div id="playbar" role="group" aria-label="Replay">

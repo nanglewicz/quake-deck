@@ -2,6 +2,10 @@
 // far things first). Coordinates are km east, north and up from the middle of the stretch.
 import { depthClass, fadeAlpha, labelAlpha, quakeRadius, LABEL_ABOVE } from './core.mjs';
 import { depthTicks } from './slab-body.mjs';
+import {
+  enlargedSlip, SLIP_K_KM, pieceOffsets, signedDistance, surfaceDistance, clipSurface, clipLine, pointOnSurface, shakeAt, shakeStrength, ripplesAt,
+  SHAKE_SECONDS, RIPPLE_SECONDS,
+} from './quake-motion.mjs';
 import { el, magText, depthText, shortTime, cssVar, depthColors } from './format.mjs';
 import { onThemeChange } from './theme.mjs';
 import { distanceText } from './plain.mjs';
@@ -15,8 +19,9 @@ const HOME = { yaw: 335, pitch: 28, zoom: 1, x: 0, y: 0, pivot: null };
 const GLIDE_MS = 280;
 const KEY_STEP = 48; // pixels moved per arrow press
 const RAD = Math.PI / 180;
+const SHAKE_PX = 12; // the shake of a magnitude 5 quake, in pixels
 
-export function createBlockCanvas(container, { onView, onPick, nearKm, onFault = () => {} }) {
+export function createBlockCanvas(container, { onView, onPick, nearKm, onFault = () => {}, onStep = () => {} }) {
   const canvas = el('canvas');
   canvas.setAttribute('role', 'img');
   canvas.tabIndex = 0;
@@ -49,6 +54,13 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
   let anchors = []; // points that can become the centre of rotation
   let view = { width: 0, height: 0, scale: 1 };
   let gliding = null;
+  let finishedAt = 0; // when the replay reached its end, for the arrows to fade out from
+  let slipShown = 0; // the slip drawn now, which eases toward the slip of the quakes so far
+  let slipAt = 0; // when it was last eased
+  const appeared = new Map(); // quake -> when (ms) it popped up in the replay, for the shake, ripples and arrow surge
+  let lastReplayTime = 0;
+  let redrawing = false;
+  let outline = []; // screen edges of the box of the step before, which zooms back in when clicked
   let focusLatest = false; // a phone opens zoomed in on the newest earthquake
   const pointers = new Map(); // fingers or buttons currently down
 
@@ -66,8 +78,37 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
     ctx.font = FONT;
     targets = [];
     anchors = [];
-
+    outline = [];
     const { half, depth, exaggeration, terrain, plane, others, quakes, selectedTrace } = model;
+    // When each quake popped up in the replay, in real time. One that was already old when first drawn (a jump in the
+    // slider) does not shake or ripple.
+    const nowMs = performance.now();
+    if (!replay || replay.now < lastReplayTime - 1) appeared.clear();
+    lastReplayTime = replay ? replay.now : 0;
+    let busy = false;
+    if (replay) {
+      for (const item of quakes) {
+        if (item.quake.time > replay.now || appeared.has(item.quake)) continue;
+        const fresh = replay.now - item.quake.time <= replay.trail * 0.25;
+        appeared.set(item.quake, fresh ? nowMs : -1e9);
+        if (fresh) {
+        }
+      }
+    }
+    const ageOf = (quake) => (appeared.has(quake) ? (nowMs - appeared.get(quake)) / 1000 : Infinity);
+    // The whole block shakes for a moment when a quake of magnitude 4 or more strikes.
+    ctx.save();
+    if (replay && model.rotate) {
+      let [dx, dy] = [0, 0];
+      for (const { quake } of quakes) {
+        // Every quake shakes the block, and a bigger one shakes it more.
+        const [x, y] = shakeAt(ageOf(quake), quake.mag);
+        dx += x;
+        dy += y;
+        if (ageOf(quake) < SHAKE_SECONDS) busy = true;
+      }
+      if (dx || dy) ctx.translate(dx * SHAKE_PX, dy * SHAKE_PX);
+    }
     if (focusLatest) {
       focusLatest = false;
       const point = latestPoint();
@@ -78,7 +119,7 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
     const muted = cssVar('--muted');
     const surface = cssVar('--surface');
     const faultColor = cssVar('--fault');
-    const pickColor = cssVar('--pick');
+    const pickColor = cssVar('--fault-selected');
     const boundaryColor = cssVar('--boundary');
     const tall = depth * exaggeration;
     // Fit the block at any heading.
@@ -88,9 +129,89 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
     camera.pivot ??= [0, 0, -tall / 2];
     view = { width, height, scale: fit };
     const toScreen = projector(camera, width, height, fit);
-    /** [east, north, up] to screen x, y and nearness. */
-    const project = ([e, n, up]) => toScreen([e, n, up * exaggeration]);
-    const anchor = (point) => anchors.push({ ...project(point), point: [point[0], point[1], point[2] * exaggeration] });
+    /** [east, north, up] to screen x, y and nearness, where the ground is not moved. */
+    const projectFixed = ([e, n, up]) => toScreen([e, n, up * exaggeration]);
+    // While a replay plays, the block is split at the fault plane and the two pieces slide past each other along the slip
+    // vector, half of the quakes' slip (enlarged, and the picture says so) each.
+    const { motion, rock, slip } = model;
+    const heading = model.arrows?.list ?? [];
+    const rad = motion.strike * RAD;
+    const alongU = [Math.sin(rad), Math.cos(rad)];
+    const acrossU = [Math.cos(rad), -Math.sin(rad)];
+    const progress = replay && replay.end > replay.start ? Math.max(0, Math.min(1, (replay.now - replay.start) / (replay.end - replay.start))) : 0;
+    /** Km each quake adds to the slip drawn: enlarged a lot, and never too small to see. */
+    const drawnSlip = (mag) => Math.max(enlargedSlip(mag, SLIP_K_KM * 2.5), half * 0.02);
+    const splitPlane = slip?.plane ?? null;
+    const cutSurface = slip?.surface ?? null; // follows the drawn trace; the straight plane is the fallback
+    // When the replay reaches its end the block comes back together and the arrows fade away.
+    const finished = Boolean(replay) && replay.end > replay.start && replay.now >= replay.end;
+    if (!finished) finishedAt = 0;
+    else if (!finishedAt) finishedAt = nowMs;
+    const arrowFade = finished ? Math.max(0, 1 - (nowMs - finishedAt) / 700) : 1;
+    let slipTotal = 0;
+    let offsets = null;
+    if (!replay) [slipShown, slipAt] = [0, 0];
+    if (replay && !model.zone && model.showFault && splitPlane) {
+      for (const item of quakes) {
+        if (item.onFault && item.quake.time <= replay.now && item.quake.depth <= depth) slipTotal += drawnSlip(item.quake.mag);
+      }
+      slipTotal = finished ? 0 : Math.min(slipTotal, half * 0.5);
+      // Each quake makes the pieces lurch and settle; with reduced motion they jump.
+      const stamp = performance.now();
+      const dt = slipAt ? Math.min(0.25, (stamp - slipAt) / 1000) : 1;
+      slipAt = stamp;
+      slipShown = !model.rotate || (slipTotal < slipShown && !finished) ? slipTotal : slipShown + (slipTotal - slipShown) * (1 - Math.exp(-dt / 0.2));
+      if (Math.abs(slipTotal - slipShown) > 1e-3 || arrowFade > 0 && finished) busy = true;
+      slipTotal = slipShown;
+      // Each quake on the fault also jolts the two pieces along the slip, back and forth, settling within a second, so every
+      // quake is seen as a movement of the ground, not just a change in where it ends up.
+      let jolt = 0;
+      if (model.rotate && !finished) {
+        for (const item of quakes) {
+          if (item.quake.depth > depth) continue;
+          const age = ageOf(item.quake);
+          if (age >= 1.2) continue;
+          busy = true;
+          jolt += half * 0.12 * shakeStrength(item.quake.mag) * Math.sin((2 * Math.PI * age) / 0.5) * Math.exp(-age / 0.3);
+        }
+      }
+      if (slipTotal + jolt !== 0) offsets = pieceOffsets(slip.vector, slipTotal + jolt);
+    }
+    const zoneKm = model.zone && replay ? ((half * 0.15) / model.zone.total) * progress : 0;
+    const acrossOf = (e, n) => e * acrossU[0] + n * acrossU[1];
+    const plus = (p, v) => [p[0] + v[0], p[1] + v[1], p[2] + v[2]];
+    /** How far a point is carried: by its side of the fault plane, or by its slice of a boundary zone. */
+    const moveOf = (p) => {
+      if (model.zone && zoneKm > 0) {
+        const a = acrossOf(p[0], p[1]);
+        const j = model.zone.positions.filter((q) => q < a).length;
+        const km = model.zone.slices[j] * zoneKm * model.zone.along;
+        return km ? [alongU[0] * km, alongU[1] * km, 0] : null;
+      }
+      if (!offsets) return null;
+      return (cutSurface ? surfaceDistance(cutSurface, p) : signedDistance(splitPlane, p)) >= 0 ? offsets.hanging : offsets.footwall;
+    };
+    /** The straight plane as a one-stretch surface, for a fault whose trace is not known. */
+    const singleStrip = (plane) => ({ strips: [{ plane }], bends: [], lengths: [0, 1], length: 1 });
+    const project = (p) => {
+      const move = moveOf(p);
+      return projectFixed(move ? plus(p, move) : p);
+    };
+    /** A polygon as screen pieces: cut at the fault plane while the block is split, each piece carried with its side. */
+    const screenPieces = (points) => {
+      if (!offsets) return [points.map(project)];
+      const cut = clipSurface(points, cutSurface ?? singleStrip(splitPlane));
+      return [[cut.hanging, offsets.hanging], [cut.footwall, offsets.footwall]].flatMap(([list, move]) => list.map((piece) => piece.map((p) => projectFixed(plus(p, move)))));
+    };
+    /** A line as screen pieces, cut where it crosses the fault plane. */
+    const screenLines = (a, b) => {
+      if (!offsets) return [[project(a), project(b)]];
+      return clipLine(a, b, cutSurface ?? singleStrip(splitPlane)).map(({ from, to, side }) => {
+        const move = side >= 0 ? offsets.hanging : offsets.footwall;
+        return [projectFixed(plus(from, move)), projectFixed(plus(to, move))];
+      });
+    };
+        const anchor = (point) => anchors.push({ ...project(point), point: [point[0], point[1], point[2] * exaggeration] });
 
     const path = (points, close) => {
       ctx.beginPath();
@@ -118,93 +239,88 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
 
     // The frame of the block: floor, corners and a depth scale on the left-most edge.
     const corners = [[-half, -half], [half, -half], [half, half], [-half, half]];
-    const floor = corners.map(([e, n]) => project([e, n, -depth]));
-    if (model.simple || model.crust) {
-      // A cut block of earth: the far sides and the bottom are solid, the near sides stay open.
+    // A cut block of earth: hard rock above, soft rock below, a thin strip of mantle at the bottom. The far sides and
+    // the bottom are solid; the near sides stay open.
+    const wallLabels = [];
+    {
+      const { boundary: hardTo, crustBase } = rock;
       const ground = (e, n) => (terrain ? (terrain.values[
         Math.round(((n + half) / (2 * half)) * (terrain.size - 1)) * terrain.size + Math.round(((e + half) / (2 * half)) * (terrain.size - 1))
       ] ?? 0) / 1000 : 0);
       const centre = project([0, 0, -depth / 2]).near;
-      const flat = (points, color, alpha) => {
-        const screen = points.map(project);
-        ctx.globalAlpha = alpha;
-        ctx.fillStyle = color;
-        path(screen, true);
-        ctx.fill();
-        // A hairline of the same colour hides the seams between neighbouring strips.
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1;
-        ctx.stroke();
-        ctx.globalAlpha = 1;
-      };
-      /** A wall of the block in the plate view: a crust layer on top, in the colour of the plate there, and mantle below. */
-      const crustWall = (edge, top) => {
-        const { thick, colors } = model.crust;
-        for (let k = 0; k < edge.length - 1; k++) {
-          const [p, q] = [edge[k], edge[k + 1]];
-          const mid = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
-          // Where the sinking plate lies close under the ground, the crust is only as thick as the ground above it.
-          const ct = Math.min(thick, depth, model.slabTopAt?.(mid[0], mid[1]) ?? thick);
-          const cell = terrain ? Math.round(((mid[1] + half) / (2 * half)) * (terrain.size - 1)) * terrain.size + Math.round(((mid[0] + half) / (2 * half)) * (terrain.size - 1)) : 0;
-          flat([[p[0], p[1], top[k][2]], [q[0], q[1], top[k + 1][2]], [q[0], q[1], -ct], [p[0], p[1], -ct]], colors[terrain?.cells?.[cell] ?? 0] ?? colors[0], 0.95);
-          const split = -(ct + depth) / 2;
-          flat([[p[0], p[1], -ct], [q[0], q[1], -ct], [q[0], q[1], split], [p[0], p[1], split]], 'hsl(22 34% 34%)', 0.92);
-          flat([[p[0], p[1], split], [q[0], q[1], split], [q[0], q[1], -depth], [p[0], p[1], -depth]], 'hsl(18 36% 24%)', 0.92);
+      const flat = (points, color, alpha = 1) => {
+        for (const screen of screenPieces(points)) {
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = color;
+          path(screen, true);
+          ctx.fill();
+          // A hairline of the same colour hides the seams between neighbouring pieces.
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 1;
+          ctx.stroke();
+          ctx.globalAlpha = 1;
         }
       };
-      const fill = (points, shade) => {
-        const screen = points.map(project);
-        ctx.fillStyle = cssVar('--land');
-        path(screen, true);
-        ctx.fill();
-        ctx.globalAlpha = shade;
-        ctx.fillStyle = '#6b3f1d';
-        path(screen, true);
-        ctx.fill();
-        ctx.globalAlpha = 1;
-      };
-      if (camera.pitch > 0) fill(corners.map(([e, n]) => [e, n, -depth]), 0.4);
+      const edgeLine = (a, b, color, width = 1, dash = []) => screenLines(a, b).forEach((line) => stroke(line, color, width, dash));
+      // When the block ends at the base of the crust there is no mantle to draw; the floor is the soft rock.
+      const noMantle = depth <= crustBase + 0.01;
+      if (camera.pitch > 0) flat(corners.map(([e, n]) => [e, n, -depth]), cssVar(noMantle ? '--rock-soft' : '--rock-mantle'));
+      const walls = [];
       corners.forEach((a, i) => {
         const b = corners[(i + 1) % 4];
         if (project([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, -depth / 2]).near >= centre) return;
+        const [pa, pb] = [project([a[0], a[1], 0]), project([b[0], b[1], 0])];
+        walls.push({ a, b, width: Math.hypot(pa.x - pb.x, pa.y - pb.y), left: Math.min(pa.x, pb.x) });
+      });
+      const widest = Math.max(...walls.map((w) => w.width));
+      for (const { a, b, width: wallWidth } of walls) {
+        // The wall that faces us most squarely takes the front colours; the others the side colours.
+        const side = wallWidth < widest * 0.999 ? '-side' : '';
+        const [hard, soft, mantle] = ['--rock-hard', '--rock-soft', '--rock-mantle'].map((name) => cssVar(name + side));
         const edge = Array.from({ length: 21 }, (_, k) => [a[0] + ((b[0] - a[0]) * k) / 20, a[1] + ((b[1] - a[1]) * k) / 20]);
         const top = edge.map(([e, n]) => [e, n, ground(e, n)]);
-        if (model.crust) return crustWall(edge, top);
-        // Three layers, darker further down.
-        for (let layer = 0; layer < 3; layer++) {
-          const upper = layer ? [[b[0], b[1], (-depth * layer) / 3], [a[0], a[1], (-depth * layer) / 3]] : [...top].reverse();
-          const lower = [[a[0], a[1], (-depth * (layer + 1)) / 3], [b[0], b[1], (-depth * (layer + 1)) / 3]];
-          fill([...upper, ...lower], 0.06 + layer * 0.12);
-        }
+        const at = (z) => [[b[0], b[1], z], [a[0], a[1], z]];
+        flat([...top, ...at(-hardTo)], hard);
+        flat([[a[0], a[1], -hardTo], [b[0], b[1], -hardTo], ...at(-crustBase)], soft);
+        edgeLine([a[0], a[1], -hardTo], [b[0], b[1], -hardTo], ink, 2);
+        if (!noMantle) flat([[a[0], a[1], -crustBase], [b[0], b[1], -crustBase], ...at(-depth)], mantle);
+        edgeLine([a[0], a[1], -crustBase], [b[0], b[1], -crustBase], cssVar('--crust-base'), 1.5);
+        wallLabels.push({ a, b, left: Math.min(project([a[0], a[1], 0]).x, project([b[0], b[1], 0]).x), ground: ground(a[0], a[1]), width: wallWidth });
+      }
+      model.wallLabels = wallLabels;
+      corners.forEach(([e, n], i) => {
+        const [e2, n2] = corners[(i + 1) % 4];
+        edgeLine([e, n, -depth], [e2, n2, -depth], muted, 1);
       });
     }
-    stroke([...floor, floor[0]], muted, 1);
     for (const [e, n] of corners) stroke([project([e, n, 0]), project([e, n, -depth])], muted, 1, [3, 4]);
 
     const items = []; // everything else, sorted by nearness
     const add = (near, paint) => items.push({ near, paint });
-    const face = (points, color, alpha, edge) => {
-      const screen = points.map(project);
-      add(screen.reduce((s, p) => s + p.near, 0) / screen.length, () => {
-        ctx.globalAlpha = alpha;
-        ctx.fillStyle = color;
-        path(screen, true);
-        ctx.fill();
-        if (edge) {
-          ctx.strokeStyle = color;
-          ctx.lineWidth = 0.6;
-          ctx.stroke();
-        }
-        ctx.globalAlpha = 1;
-      });
+    const face = (points, color, alpha, edge, fixed = false) => {
+      for (const screen of fixed ? [points.map(projectFixed)] : screenPieces(points)) {
+        add(screen.reduce((sum, p) => sum + p.near, 0) / screen.length, () => {
+          ctx.globalAlpha = alpha;
+          ctx.fillStyle = color;
+          path(screen, true);
+          ctx.fill();
+          if (edge) {
+            ctx.strokeStyle = color;
+            ctx.lineWidth = 0.6;
+            ctx.stroke();
+          }
+          ctx.globalAlpha = 1;
+        });
+      }
     };
-    const segment = (a, b, color, lineWidth, dash, alpha = 1) => {
-      const screen = [project(a), project(b)];
-      add((screen[0].near + screen[1].near) / 2 + 0.05, () => {
-        ctx.globalAlpha = alpha;
-        stroke(screen, color, lineWidth, dash);
-        ctx.globalAlpha = 1;
-      });
+    const segment = (a, b, color, lineWidth, dash, alpha = 1, fixed = false) => {
+      for (const screen of fixed ? [[projectFixed(a), projectFixed(b)]] : screenLines(a, b)) {
+        add((screen[0].near + screen[1].near) / 2 + 0.05, () => {
+          ctx.globalAlpha = alpha;
+          stroke(screen, color, lineWidth, dash);
+          ctx.globalAlpha = 1;
+        });
+      }
     };
 
     // Ground surface, shaded by plate, with water at sea level where the ground is below it.
@@ -225,7 +341,9 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
           const height_ = quad.reduce((s, p) => s + p[2], 0) / 4;
           // Light the slopes from the north-west so relief reads at any angle.
           const slope = (quad[0][2] + quad[3][2] - quad[1][2] - quad[2][2]) / 2 + (quad[0][2] + quad[1][2] - quad[2][2] - quad[3][2]) / 2;
-          const shade = shades[plates[row * size + col] ? 1 : 0];
+          const shade = model.zone
+            ? shades[model.zone.positions.filter((p) => p < acrossOf((quad[0][0] + quad[2][0]) / 2, (quad[0][1] + quad[2][1]) / 2)).length % 2]
+            : shades[plates[row * size + col] ? 1 : 0];
           face(quad, shade, 0.5, false);
           anchor(quad[0]);
           if (Math.abs(slope) > 0.02) face(quad, slope > 0 ? '#000' : '#fff', Math.min(0.22, Math.abs(slope) * exaggeration * 0.12), false);
@@ -234,7 +352,30 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
       }
     }
 
-    // Faults. The one chosen is a solid violet plane; the nearest two are orange planes; the rest are faint lines to click.
+    // Faults. The one chosen is a blue plane; the nearest two are violet; the rest are faint lines to click.
+    const faultFill = cssVar('--fault-fill');
+    const hairline = cssVar('--fault-hairline');
+    /**
+     * A fault plane in three parts along its dip: the locked part (solid), the sliding part below it fading out by the
+     * base of the crust, and, if the fault is blind, a dashed line up to the surface. It never ends abruptly.
+     */
+    const drawPlane = ({ top, bottom, deep, surface, known, parts }, { color, alpha, edge, fixed = false }) => {
+      const strips = 8;
+      const mix = (k, t) => bottom[k].map((v, d) => v + (deep[k][d] - v) * t);
+      for (let i = 1; i < top.length; i++) {
+        face([top[i - 1], top[i], bottom[i], bottom[i - 1]], color, alpha, false, fixed);
+        segment(bottom[i - 1], bottom[i], color, edge, known ? [] : [7, 5], 0.9, fixed);
+        for (let k = 0; k < strips; k++) {
+          face([mix(i - 1, k / strips), mix(i, k / strips), mix(i, (k + 1) / strips), mix(i - 1, (k + 1) / strips)], color, alpha * 0.9 * (1 - (k + 0.5) / strips), false, fixed);
+        }
+      }
+      for (const i of [0, top.length - 1]) {
+        segment(top[i], bottom[i], color, edge, known ? [] : [7, 5], 0.9, fixed);
+        segment(bottom[i], deep[i], hairline, 0.75, [], 0.6, fixed);
+      }
+      // A blind fault stops short of the ground: a dashed line carries it up to where its trace is mapped.
+      if (parts?.blind) for (const i of [0, top.length >> 1, top.length - 1]) segment(surface[i], top[i], color, edge * 0.7, [4, 5], 0.9, fixed);
+    };
     for (const other of others) {
       const { trace } = other;
       for (let i = 1; i < trace.length; i++) {
@@ -245,43 +386,159 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
         faultLines.push({ line: ends.map(project), other });
       }
       if (!other.shown || !other.plane) continue;
-      const { top, bottom, known } = other.plane;
-      const dash = known ? [] : [6, 5];
-      for (let i = 1; i < top.length; i++) {
-        face([top[i - 1], top[i], bottom[i], bottom[i - 1]], faultColor, other.focus ? 0.6 : 0.38, false);
-        segment(bottom[i - 1], bottom[i], faultColor, other.focus ? 3 : 1.4, dash, 0.85);
-        faultLines.push({ line: [project(bottom[i - 1]), project(bottom[i])], other });
+      drawPlane(other.plane, { color: faultFill, alpha: other.focus ? 0.55 : 0.32, edge: other.focus ? 3 : 1.4 });
+      for (let i = 1; i < other.plane.top.length; i++) faultLines.push({ line: [project(other.plane.bottom[i - 1]), project(other.plane.bottom[i])], other });
+    }
+    // A plate boundary zone: the main faults, each as thick as it is fast.
+    for (const fault of model.zone?.faults ?? []) {
+      for (const run of fault.runs) {
+        for (let i = 1; i < run.length; i++) {
+          const [a, b] = [run[i - 1], run[i]];
+          segment([a[0], a[1], heightAt(...a) + 0.1], [b[0], b[1], heightAt(...b) + 0.1], faultColor, 1.5 + Math.min(7, fault.rate * 0.9), [], 1, true);
+        }
       }
-      for (const i of [0, top.length - 1]) segment(top[i], bottom[i], faultColor, 1.2, dash, 0.75);
     }
     // Where two plates meet: a line on the ground and, when no plate dives here, a thin wall down through the block.
     for (const run of model.boundary ?? []) {
       for (let i = 1; i < run.length; i++) {
         const [a, b] = [run[i - 1], run[i]];
         const [top0, top1] = [[a[0], a[1], heightAt(...a) + 0.1], [b[0], b[1], heightAt(...b) + 0.1]];
-        segment(top0, top1, boundaryColor, 4.5, []);
-        if (!model.slabSolid) face([top0, top1, [b[0], b[1], -depth], [a[0], a[1], -depth]], boundaryColor, 0.14, false);
+        segment(top0, top1, boundaryColor, model.zone ? 1.5 : 4.5, [], model.zone ? 0.6 : 1);
+        if (!model.slabSolid && !model.zone) face([top0, top1, [b[0], b[1], -depth], [a[0], a[1], -depth]], boundaryColor, 0.14, false);
       }
     }
     for (let i = 1; model.showFault && i < selectedTrace.length; i++) {
       const [a, b] = [selectedTrace[i - 1], selectedTrace[i]];
       const ends = [[a[0], a[1], heightAt(...a) + 0.1], [b[0], b[1], heightAt(...b) + 0.1]];
-      // A thick crack across the ground, with a dark edge so it stands out on any surface.
-      segment(...ends, ink, 9, [], 0.4);
-      segment(...ends, pickColor, 6, []);
+      // A thick line across the ground with a pale edge.
+      segment(...ends, surface, 8, [], 0.75, true);
+      segment(...ends, pickColor, 4.5, [], 1, true);
     }
 
     for (const [e, n] of selectedTrace) anchor([e, n, heightAt(e, n)]);
     if (plane) plane.bottom.forEach(anchor);
 
-    // The fault plane: a solid sheet from the crack down to where the fault ends.
-    if (model.showFault && plane) {
-      const { top, bottom, known } = plane;
-      for (let i = 1; i < top.length; i++) {
-        face([top[i - 1], top[i], bottom[i], bottom[i - 1]], pickColor, 0.62, false);
-        segment(bottom[i - 1], bottom[i], pickColor, 2.5, known ? [] : [7, 5]);
+    // The chosen fault: the same three parts, drawn where it is; the block moves around it.
+    if (model.showFault && plane) drawPlane(plane, { color: pickColor, alpha: 0.4, edge: 2, fixed: true });
+
+    const arrowKm = half * 0.1;
+    const hash = (v) => Math.abs(Math.sin(v * 12.9898 + 78.233) * 43758.5453) % 1;
+    const clock = nowMs / 1000;
+    const drawArrow = (origin, dir, color, { length = arrowKm, weight = 3, drift = false, fixed = false, alpha = 1, seedAt = origin, delay = 0, reach = 1.2, minPixels = 16 } = {}) => {
+      const len = Math.hypot(...dir);
+      if (!len) return;
+      const unit = dir.map((v) => v / len);
+      let phase = 0.5;
+      let fade = 1;
+      if (drift && model.rotate) {
+        const seed = Math.abs(Math.sin(seedAt[0] * 12.9898 + seedAt[1] * 78.233)) % 1;
+        // The reference: a 4.5 second drift, fading in over the first quarter and out over the last.
+        phase = (((clock / 4.5 + seed - delay) % 1) + 1) % 1;
+        fade = Math.min(1, phase / 0.25, (1 - phase) / 0.25);
       }
-      for (const i of [0, top.length - 1]) segment(top[i], bottom[i], pickColor, 2, known ? [] : [7, 5]);
+      const mid = origin.map((v, i) => v + unit[i] * length * reach * (phase - 0.5));
+      const ends = [-1, 1].map((k) => mid.map((v, i) => v + (unit[i] * length * k) / 2));
+      const to_ = fixed ? projectFixed : project;
+      let [from, to] = ends.map(to_);
+      const pixels = Math.hypot(to.x - from.x, to.y - from.y);
+      if (pixels > 0 && pixels < minPixels) {
+        const centre = { x: (from.x + to.x) / 2, y: (from.y + to.y) / 2 };
+        const k = minPixels / pixels;
+        from = { x: centre.x + (from.x - centre.x) * k, y: centre.y + (from.y - centre.y) * k };
+        to = { x: centre.x + (to.x - centre.x) * k, y: centre.y + (to.y - centre.y) * k };
+      }
+      add(5e8, () => {
+        const angle = Math.atan2(to.y - from.y, to.x - from.x);
+        ctx.globalAlpha = alpha * arrowFade * (drift ? 0.55 + 0.45 * fade : 1) * (drift ? fade : 1);
+        ctx.strokeStyle = color;
+        ctx.fillStyle = color;
+        ctx.lineWidth = weight;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.beginPath();
+        ctx.moveTo(from.x, from.y);
+        ctx.lineTo(to.x, to.y);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(to.x, to.y);
+        ctx.lineTo(to.x + Math.cos(angle + 2.6) * 8, to.y + Math.sin(angle + 2.6) * 8);
+        ctx.lineTo(to.x + Math.cos(angle - 2.6) * 8, to.y + Math.sin(angle - 2.6) * 8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.globalAlpha = 1;
+      });
+    };
+    // Arrows appear only while a replay plays, and say why quakes happen. Deep in the soft rock the arrows (teal) drift
+    // steadily the way each side slides. In the hard rock above (slate) they are held back by the stuck fault: far from it
+    // the rock has moved on, next to it it has not, and each quake lets the rock beside the fault catch up.
+    if (replay && arrowFade > 0 && model.level <= 1 && model.showFault && !model.zone && slip?.vector) {
+      const { vector } = slip;
+      const surfaceAt = (alongKm, depthKm, offKm, sign) => {
+        if (cutSurface) {
+          const { point, normal } = pointOnSurface(cutSurface, alongKm, depthKm);
+          return point.map((v, i) => v + normal[i] * offKm * sign);
+        }
+        const sin = Math.max(0.05, Math.sin(slip.plane.dip * RAD));
+        const onPlane = [0, 1, 2].map((i) => slip.plane.origin[i] + slip.plane.along[i] * alongKm + slip.plane.downDip[i] * (depthKm / sin));
+        return [0, 1, 2].map((i) => onPlane[i] + slip.plane.normal[i] * offKm * sign);
+      };
+      const lag = (distance) => Math.max(0, Math.min(1, (2 / Math.PI) * Math.atan(distance / Math.max(3, rock.boundary))));
+      // Every quake so far lets the hard rock beside the fault catch up a little, and each one gives all the hard rock a
+      // jerk along its way that dies away within a second.
+      let released = 0;
+      let jerk = 0;
+      for (const item of quakes) {
+        if (item.quake.time > replay.now || item.quake.depth > depth) continue;
+        const strength = shakeStrength(item.quake.mag);
+        released += strength * 0.12;
+        const age = ageOf(item.quake);
+        if (age < 1.2) {
+          busy = true;
+          jerk += strength * Math.exp(-age / 0.35) * (1 + Math.sin(age * 14) * 0.3);
+        }
+      }
+      const release = Math.min(1, released);
+      const inside = (p) => Math.abs(p[0]) <= half * 0.92 && Math.abs(p[1]) <= half * 0.92 && -p[2] > 0.5 && -p[2] < depth - 0.5;
+      const teal = cssVar('--arrow-soft');
+      const slate = cssVar('--arrow-hard');
+      const spread = Math.min(slip.extent, half * 1.6);
+      const softZ = rock.boundary + (Math.min(depth, rock.crustBase) - rock.boundary) * 0.5;
+      for (const [side, sign] of [['hanging', 1], ['footwall', -1]]) {
+        for (const distance of [0.25, 0.5]) {
+          [-0.35, 0, 0.35].forEach((along, i) => {
+            const p = surfaceAt(along * spread, softZ, half * distance, sign);
+            if (inside(p)) drawArrow(p, vector[side], teal, { drift: true, weight: 2, delay: i * 0.2 + distance, reach: 0.5, seedAt: p });
+          });
+        }
+        for (const distance of [0.12, 0.3, 0.5]) {
+          const w = lag(half * distance);
+          for (const z of [rock.boundary * 0.3, rock.boundary * 0.65]) {
+            for (const along of [-0.3, 0.3]) {
+              // Each arrow is held back by its own amount: more near the fault and near the surface, and differently each.
+              const own = 0.55 + 0.9 * hash(along * 7 + distance * 13 + z * 0.37 + sign);
+              const held = Math.max(0, 1 - w * own - (z > rock.boundary * 0.5 ? 0.1 : 0));
+              const moved = Math.min(1.2, w * own + held * release);
+              const spot = surfaceAt((along + (hash(z + distance * 5 + sign) - 0.5) * 0.25) * spread, z, half * distance, sign);
+              const unit = vector[side].map((v) => v / (Math.hypot(...vector[side]) || 1));
+              // Quakes jerk the arrows forward; the ones held back near the fault jump most.
+              const push = arrowKm * (0.9 * moved + 0.9 * jerk * (0.4 + held));
+              const shifted = spot.map((v, k) => v + unit[k] * push);
+              if (inside(spot)) drawArrow(shifted, vector[side], slate, { alpha: Math.min(1, 0.4 + 0.6 * Math.max(moved, 0.3 + 0.7 * Math.min(1, jerk))), length: arrowKm * (0.8 + 0.5 * own), weight: 1.6 + own });
+            }
+          }
+        }
+      }
+    }
+    // The box of the step before, dashed; clicking it zooms back in to that step.
+    if (model.prev) {
+      const { half: p, depth: pd } = model.prev;
+      const rim = [[-p, -p], [p, -p], [p, p], [-p, p]];
+      rim.forEach(([e, n], i) => {
+        const [e2, n2] = rim[(i + 1) % 4];
+        segment([e, n, 0], [e2, n2, 0], ink, 1.5, [6, 5], 0.75, true);
+        segment([e, n, 0], [e, n, -pd], ink, 1, [4, 6], 0.4, true);
+        outline.push([projectFixed([e, n, 0]), projectFixed([e2, n2, 0])]);
+      });
     }
 
     const colors = depthColors();
@@ -291,7 +548,7 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
     let onPlane = 0;
     // A plate sinking underground: a solid slab, one colour, clipped to the block.
     if (model.slabSolid) {
-      const shade = { top: 'hsl(190 58% 46%)', bottom: 'hsl(195 55% 27%)', side: 'hsl(195 55% 33%)', cap: 'hsl(193 52% 38%)' };
+      const shade = { top: cssVar('--slab-top'), bottom: cssVar('--slab-bottom'), side: cssVar('--slab-side'), cap: cssVar('--slab-cap') };
       for (const { points, kind } of model.slabSolid.faces) face(points, shade[kind], kind === 'top' ? 0.9 : 0.94, kind === 'top');
       const tops = model.slabSolid.faces.filter((f) => f.kind === 'top');
       // The name sits on the slab, in the middle of the picture, where it is deepest.
@@ -305,20 +562,25 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
       shown++;
       if (item.fromPlane !== null && item.fromPlane <= nearKm) onPlane++;
       if (replay && quake.time > replay.now) continue;
-      const at = project([item.east, item.north, -quake.depth]);
+      const at = projectFixed([item.east, item.north, -quake.depth]);
       const radius = quakeRadius(quake.mag) * (model.simple ? 1.4 : 1);
       const age = replay ? replay.now - quake.time : 0;
-      const alpha = replay ? fadeAlpha(age, replay.trail) : 0.92;
+      // Fading dots stay clearly visible: never below 60%, with a pale halo and a crisp outline.
+      const alpha = (replay ? Math.max(0.6, fadeAlpha(age, replay.trail)) : 0.85) * (item.beyond && model.showFault ? 0.6 : 1);
       dots.push({ near: at.near, paint: () => {
-        ctx.globalAlpha = alpha;
         ctx.beginPath();
         ctx.arc(at.x, at.y, radius, 0, Math.PI * 2);
+        ctx.globalAlpha = 0.85;
+        ctx.strokeStyle = surface;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.globalAlpha = alpha;
         ctx.fillStyle = colors[depthClass(quake.depth)];
         ctx.fill();
-        ctx.strokeStyle = ink;
-        ctx.lineWidth = 0.9;
-        ctx.stroke();
         ctx.globalAlpha = 1;
+        ctx.strokeStyle = ink;
+        ctx.lineWidth = 1;
+        ctx.stroke();
       } });
       if (quake.mag > LABEL_ABOVE) labels.push({ quake, at, radius, alpha: replay ? labelAlpha(age, replay.trail) : 1 });
       targets.push({ ...at, radius, item, point: [item.east, item.north, -quake.depth * exaggeration] });
@@ -326,6 +588,78 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
 
     items.sort((a, b) => a.near - b.near).forEach((item) => item.paint());
     dots.sort((a, b) => a.near - b.near).forEach((dot) => dot.paint());
+    // Three ripples spread from the hypocentre of each quake as it strikes.
+    if (replay && model.rotate) {
+      for (const { quake, east, north } of quakes) {
+        const age = ageOf(quake);
+        if (age >= RIPPLE_SECONDS + 0.4 || quake.depth > depth || quake.mag < 2.5) continue;
+        busy = true;
+        const at = projectFixed([east, north, -quake.depth]);
+        for (const { scale, opacity } of ripplesAt(age)) {
+          ctx.beginPath();
+          ctx.arc(at.x, at.y, quakeRadius(quake.mag) * scale, 0, Math.PI * 2);
+          ctx.strokeStyle = cssVar('--accent');
+          ctx.globalAlpha = opacity;
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
+    }
+    // The newest quake in a replay wears a pulsing ring, as on the map.
+    if (replay) {
+      let newest = null;
+      for (const item of quakes) {
+        if (item.quake.depth <= depth && item.quake.time <= replay.now && (!newest || item.quake.time > newest.quake.time)) newest = item;
+      }
+      if (newest && replay.now - newest.quake.time < replay.trail) {
+        const at = projectFixed([newest.east, newest.north, -newest.quake.depth]);
+        const pulse = (nowMs % 1200) / 1200;
+        ctx.beginPath();
+        ctx.arc(at.x, at.y, quakeRadius(newest.quake.mag) + 3 + pulse * 7, 0, Math.PI * 2);
+        ctx.strokeStyle = cssVar('--accent');
+        ctx.globalAlpha = 1 - pulse;
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+    }
+    // The marker for the chosen fault stays visible at every zoom step.
+    if (model.showFault && selectedTrace.length && model.level > 0) {
+      const [me, mn] = selectedTrace[Math.floor(selectedTrace.length / 2)];
+      const at = projectFixed([me, mn, heightAt(me, mn) + 0.1]);
+      ctx.beginPath();
+      ctx.arc(at.x, at.y, 7, 0, Math.PI * 2);
+      ctx.fillStyle = pickColor;
+      ctx.fill();
+      ctx.strokeStyle = surface;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    // Names of the layers sit inside them, at the top left of the left-most wall, with no leader lines.
+    {
+      const wall = [...(model.wallLabels ?? [])].sort((p, q) => p.left - q.left)[0];
+      if (wall) {
+        const corner = Math.abs(project([wall.a[0], wall.a[1], 0]).x - wall.left) < 1 ? wall.a : wall.b;
+        let lastY = -Infinity;
+        const text = (value, z, dy) => {
+          const p = project([corner[0], corner[1], z]);
+          ctx.font = '600 11px "Inter Variable", system-ui, sans-serif';
+          // The layers are thin in a deep block: skip a name that would land on the one above it.
+          if (wall.width < ctx.measureText(value).width + 16 || p.y + dy < lastY + 13) return;
+          lastY = p.y + dy;
+          ctx.textAlign = 'left';
+          ctx.textBaseline = 'middle';
+          ctx.fillStyle = ink;
+          ctx.globalAlpha = 0.85;
+          ctx.fillText(value, p.x + 6, p.y + dy);
+          ctx.globalAlpha = 1;
+        };
+        text('Hard rock', wall.ground, 11);
+        text('Soft rock', -(rock.boundary + Math.min(rock.boundary * 0.6, Math.max(1.5, rock.crustBase * 0.08))), 11);
+        text(model.simple ? 'Base of crust' : 'Base of crust (approximate)', -rock.crustBase, -9);
+      }
+    }
 
     for (const { quake, at, radius, alpha } of labels) {
       ctx.globalAlpha = alpha;
@@ -333,10 +667,11 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
     }
     ctx.globalAlpha = 1;
 
+    ctx.restore();
     // Compass points around the surface, and the depth scale.
     const reach = half * 1.12;
     for (const [name, e, n] of [['N', 0, reach], ['E', reach, 0], ['S', 0, -reach], ['W', -reach, 0]]) {
-      const p = project([e, n, 0]);
+      const p = projectFixed([e, n, 0]);
       label(name, p.x, p.y, { bold: true });
     }
     const [e, n] = corners.reduce((best, c) => (project([...c, 0]).x < project([...best, 0]).x ? c : best));
@@ -348,7 +683,6 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
       label(`${d} ${unit === 'mi' ? 'mi' : 'km'}`, p.x - 8, p.y, { color: muted, align: 'right' });
     }
     // Plate motion: one quiet arrow on each side, lying on the ground.
-    const heading = model.arrows?.list ?? [];
     for (const { east, north, azimuth } of heading) {
       const length = half * 0.4;
       const step = [Math.sin(azimuth * RAD) * length, Math.cos(azimuth * RAD) * length];
@@ -367,7 +701,7 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
     }
     canvas.dataset.plateArrows = JSON.stringify(heading.map((a) => [a.plate, a.azimuth]));
     const caption = { together: 'push together', apart: 'pull apart', past: 'slide past each other' };
-    if (model.arrows && width > 520) label(`${model.arrows.dives ? 'Arrows: the plates push together, one diving beneath the other, ' : `Arrows: the plates ${caption[model.arrows.kind]} `}${model.simple ? speedText(model.arrows.speed, model.unit) : `about ${Math.round(model.arrows.speed)} mm a year`}`, width / 2, height - 28, { color: muted });
+    if (model.arrows && width > 520 && !model.zone) label(`${model.arrows.dives ? 'Arrows: the plates push together, one diving beneath the other, ' : `Arrows: the plates ${caption[model.arrows.kind]} `}${model.simple ? speedText(model.arrows.speed, model.unit) : `about ${Math.round(model.arrows.speed)} mm a year`}`, width / 2, height - 28, { color: muted });
     // Plate names keep clear of each other and of the compass letters.
     const placed = [[0, reach], [reach, 0], [0, -reach], [-reach, 0]].map(([e, n]) => ({ ...project([e, n, 0]), width: 75 }));
     // The chosen fault's name is written first, and the plate names keep clear of it.
@@ -387,7 +721,7 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
       y = Math.max(y, highest);
       while (taken(y)) y += 16;
       placed.push({ x: p.x, y, width: 130 });
-      label(`${name} Plate`, p.x, y, { bold: true });
+      label(model.zone && name === model.zone.heldName ? `${name} Plate (held still)` : `${name} Plate`, p.x, y, { bold: true });
     });
     if (model.boundary?.length) {
       const run = model.boundary.reduce((best, r) => (r.length > best.length ? r : best));
@@ -407,7 +741,16 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
       : tool === 'rotate'
       ? 'Drag: rotate · Right-drag: move · Scroll: zoom · Double-click: centre here'
       : 'Drag or scroll: move · Shift-drag: rotate · Pinch or + −: zoom';
-    if (height > 300 || status) label(`${help}${model.simple ? '' : ` · vertical ×${exaggeration}`}${status}`, width / 2, height - 12, { color: muted });
+    ctx.font = FONT;
+    const helpFits = ctx.measureText(help).width < width - 12;
+    if ((height > 300 && helpFits) || status) label(`${help}${exaggeration > 1 ? ` · heights ×${exaggeration}` : ''}${status}`, width / 2, height - 12, { color: muted });
+    if (busy && !redrawing) {
+      redrawing = true;
+      requestAnimationFrame(() => {
+        redrawing = false;
+        draw();
+      });
+    }
     // Read by the automated check.
     canvas.dataset.camera = JSON.stringify(camera);
     canvas.setAttribute('aria-label', `Three-dimensional view around ${model.name} with ${shown} earthquakes. Arrow keys move, Shift with arrows rotates, plus and minus zoom, Home resets.`);
@@ -467,7 +810,6 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
     camera = here;
     glide({ ...here, x: 0, y: 0, zoom: Math.max(here.zoom, 2) });
   };
-  const preset = (yaw, pitch) => glide({ ...HOME, zoom: camera.zoom, yaw: ((yaw % 360) + 360) % 360, pitch, pivot: null });
 
   const tools = group();
   const choose = (next) => {
@@ -481,11 +823,8 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
     button.dataset.tool = id;
     button.setAttribute('aria-pressed', String(id === tool));
   }
-  // The view buttons sit right beside Rotate and Move; the zoom buttons wrap to the next row if space is short.
+  // The centre button sits right beside Rotate and Move; the zoom buttons wrap to the next row if space is short.
   const views = group();
-  control('Top', 'Look straight down, north up', () => preset(0, 90), views);
-  control('Side', 'Face the fault', () => preset(model.heading, 0), views);
-  control('Bottom', 'Look up from underneath', () => preset(0, -90), views);
   control('Center', 'Center the view on the latest earthquake', centerLatest, views);
   const zooms = group();
   control('+', 'Move the camera closer', () => zoomBy(1.4), zooms);
@@ -536,6 +875,13 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
     camera = here;
     glide({ ...here, x: 0, y: 0, zoom: Math.min(30, here.zoom * 1.5) });
   });
+  /** True when a point is within reach pixels of the dashed box of the step before. */
+  const outlineHit = (mx, my, reach) => outline.some(([a, b]) => {
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const t = Math.max(0, Math.min(1, ((mx - a.x) * dx + (my - a.y) * dy) / (dx * dx + dy * dy || 1)));
+    return Math.hypot(a.x + t * dx - mx, a.y + t * dy - my) <= reach;
+  });
   /** The neighbouring fault whose line passes within reach pixels of a point, if any. */
   const faultAt = (mx, my, reach) => faultLines.find(({ line: [a, b] }) => {
     const dx = b.x - a.x;
@@ -555,6 +901,8 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
       onPick(hit.item.quake, mx, my);
       return;
     }
+    // The dashed box of the step before zooms back in to it.
+    if (model.prev && !faultAt(mx, my, 6) && outlineHit(mx, my, event.pointerType === 'touch' ? 12 : 6)) return onStep(-1);
     // A faint fault line switches that fault on.
     const line = faultAt(mx, my, event.pointerType === 'touch' ? 12 : 6);
     if (line && !line.shown) {
@@ -609,8 +957,12 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
       if (d <= 6 && (!best || target.near > best.near)) best = target;
     }
     const fault = best ? null : faultAt(mx, my, 5);
-    tooltip.hidden = !best && !fault;
-    if (fault) {
+    const rim = !best && !fault && model.prev && outlineHit(mx, my, 6);
+    canvas.style.cursor = rim ? 'pointer' : '';
+    tooltip.hidden = !best && !fault && !rim;
+    if (rim) {
+      tooltip.replaceChildren(el('strong', null, `Zoom in to the ${model.prev.name} step`));
+    } else if (fault) {
       tooltip.replaceChildren(
         el('strong', null, fault.name),
         el('div', 'muted', fault.shown ? ((model.simple ? plainMovement(fault.movement) : fault.movement?.replaceAll('_', ' ')) || 'Movement type not recorded') : 'Click to show this fault'),
@@ -625,6 +977,7 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
         el('div', 'muted', `${shortTime(quake.time)} · ${depthText(quake.depth)}`),
       );
       if (fromPlane !== null) tooltip.append(el('div', 'muted', `${fromPlane.toFixed(1)} km from the modeled fault plane`));
+      else if (best.item.beyond) tooltip.append(el('div', 'muted', 'Past the end of the chosen stretch of fault'));
     } else return;
     tooltip.style.left = `${Math.max(0, mx + 14 + tooltip.offsetWidth > box.width ? mx - 14 - tooltip.offsetWidth : mx + 14)}px`;
     tooltip.style.top = `${Math.max(0, Math.min(my - 10, box.height - tooltip.offsetHeight))}px`;
@@ -635,7 +988,7 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
   onThemeChange(draw);
 
   return {
-    render(next, { fresh = false, reframe = false } = {}) {
+    render(next, { fresh = false, reframe = false, ratio = 1 } = {}) {
       model = next;
       tooltip.hidden = true;
       if (fresh) {
@@ -643,9 +996,12 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
         camera = { ...HOME };
         focusLatest = model.level === 0 && window.matchMedia('(max-width: 760px), (max-height: 500px) and (pointer: coarse)').matches;
       } else if (reframe) {
-        // A bigger or smaller block: keep the angle, but start again from its middle.
+        // A bigger or smaller block: keep the angle, start from its middle at the size the old block had, and ease to its own.
         stopGlide();
-        camera = { ...camera, pivot: null, x: 0, y: 0, zoom: 1 };
+        const target = { ...camera, pivot: [0, 0, (-model.depth * model.exaggeration) / 2], x: 0, y: 0, zoom: 1 };
+        camera = { ...target, zoom: ratio };
+        draw();
+        return glide(target);
       }
       draw();
     },
