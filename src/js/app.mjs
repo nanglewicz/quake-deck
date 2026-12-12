@@ -14,6 +14,9 @@ import { MAJOR_FAULTS, findMajorFault, searchBox } from './major-faults.mjs';
 import { nearestFault, lonDelta } from './section-core.mjs';
 import { createResizer } from './resize.mjs';
 import { loadSlabs } from './extra-data.mjs';
+import { encodeView, decodeView } from './view-link.mjs';
+import { agoText } from './plain.mjs';
+import { setupInstall } from './pwa.mjs';
 
 const LIST_LIMIT = 1000;
 const REFRESH_MS = 60e3;
@@ -77,12 +80,17 @@ function showQuake(quake) {
   select(quake.id, 'list');
 }
 
+/** Where to search: 'everywhere', 'place' (a postal code or my location) or 'fault'. */
+let placeMode = 'everywhere';
+
 function readFilters() {
-  // A filter is active once something is entered for it.
+  // Typed into a field while "Everywhere" is chosen (or set by a script): that choice wins.
+  if (placeMode === 'everywhere' && $('postal').value.trim() !== '') setPlaceMode('place');
+  // A filter is active once something is entered for it, and only the chosen kind of place counts.
   return {
-    fault: { id: $('major').value, distance: Number($('fault-distance').value), unit: $('unit').value },
+    fault: { id: placeMode === 'fault' ? $('major').value : '', distance: Number($('fault-distance').value), unit: $('unit').value },
     postal: {
-      enabled: $('postal').value.trim() !== '',
+      enabled: placeMode === 'place' && $('postal').value.trim() !== '',
       country: $('country').value,
       code: $('postal').value,
       radius: Number($('radius').value),
@@ -182,6 +190,67 @@ function setPlace(country) {
   $('postal').hidden = country === HERE;
 }
 
+/** Shows the fields for the chosen kind of place. */
+function setPlaceMode(mode) {
+  placeMode = mode;
+  const radio = document.querySelector(`input[name="place-mode"][value="${mode}"]`);
+  if (radio) radio.checked = true;
+  $('place-fields').hidden = mode !== 'place';
+  $('fault-fields').hidden = mode !== 'fault';
+}
+
+/** Picking a kind of place searches at once when there is something to search for, or else asks for it. */
+function choosePlaceMode(mode) {
+  setPlaceMode(mode);
+  if (mode === 'everywhere') {
+    if ($('country').value === HERE) setPlace('us');
+    $('postal').value = $('major').value = '';
+    syncHome();
+    return search();
+  }
+  if (mode === 'place') {
+    if ($('postal').value.trim()) return search();
+    if (!$('postal').hidden) $('postal').focus();
+    return;
+  }
+  if ($('major').value) {
+    if (!$('faults').checked) $('faults').click();
+    return search();
+  }
+  $('major').focus();
+}
+
+const MAG_PRESETS = ['', '2.5', '4.5', '6'];
+const MAG_HINTS = {
+  '': 'Every recorded quake. Most are too small to feel.',
+  2.5: 'Often felt by people nearby.',
+  4.5: 'Felt widely. Can cause damage near the center.',
+  6: 'Strong. Can cause serious damage.',
+};
+let magCustom = false;
+
+/** Marks the quick choices that match the fields, and shows the fields only for Custom. */
+function syncChips() {
+  const min = $('mag-min').value;
+  const preset = $('mag-max').value === '' && MAG_PRESETS.find((v) => (v === '' ? min === '' : Number(min) === Number(v)));
+  const mag = magCustom || preset === undefined || preset === false ? 'custom' : preset;
+  for (const radio of document.querySelectorAll('input[name="mag-pick"]')) radio.checked = radio.value === mag;
+  $('mag-custom').hidden = mag !== 'custom';
+  $('mag-hint').textContent = mag === 'custom' ? 'Enter a range, then Search. Each whole step is about 32 times stronger.' : MAG_HINTS[mag];
+  // "Today" also stands for the older "today" choice.
+  const time = $('preset').value === 'today' ? '' : $('preset').value;
+  for (const radio of document.querySelectorAll('input[name="time-pick"]')) radio.checked = radio.value === time;
+}
+
+/** How many filters the last search used, shown on the phone's Filters button. */
+function showFilterCount(filters) {
+  const count = [filters.fault.id || filters.postal.enabled, filters.magnitude.enabled, filters.time.enabled].filter(Boolean).length;
+  renderPills(filters);
+  $('filter-count').hidden = count === 0;
+  $('filter-count').textContent = String(count);
+  $('show-filters').setAttribute('aria-label', count ? `Filters, ${count} on` : 'Filters');
+}
+
 function useMyLocation() {
   const button = $('here');
   button.disabled = true;
@@ -190,6 +259,7 @@ function useMyLocation() {
     ({ coords }) => {
       button.disabled = false;
       setPlace(HERE);
+      setPlaceMode('place');
       // Two decimals is about 1 km: close enough to search, without sending an exact address.
       $('postal').value = `${coords.latitude.toFixed(2)},${coords.longitude.toFixed(2)}`;
       postalCache.delete(`${HERE}/${$('postal').value}`);
@@ -210,10 +280,11 @@ function useMyLocation() {
 /** Puts the saved home into the filters. */
 function applyHome() {
   setPlace(home.country);
+  setPlaceMode('place');
   $('postal').value = home.code;
   $('radius').value = String(home.radius);
   $('unit').value = home.unit;
-  $('fault-unit').textContent = home.unit;
+  $('fault-unit').value = home.unit;
   $('major').value = '';
   // Its position is saved too, so opening at home does not depend on the lookup service.
   postalCache.set(`${home.country}/${home.code}`, { lat: home.lat, lon: home.lon, label: home.label });
@@ -271,6 +342,7 @@ async function search({ background = false } = {}) {
   } catch (err) {
     return setStatus(err.message, true);
   }
+  if (!background) writeLink(filters);
   request?.abort();
   const controller = (request = new AbortController());
   const signal = anySignal(controller.signal, 60e3);
@@ -301,7 +373,13 @@ async function search({ background = false } = {}) {
     if (controller !== request) return;
 
     if (!background) state.shared = null;
+    // Quakes that were not in the list a minute ago glow briefly.
+    const before = new Set(state.quakes.map((q) => q.id));
+    state.fresh = background && before.size ? new Set(quakes.filter((q) => !before.has(q.id)).map((q) => q.id)) : new Set();
+    clearTimeout(state.freshTimer);
+    state.freshTimer = setTimeout(() => { state.fresh = new Set(); }, 5000);
     Object.assign(state, { quakes, windows, area, unit: filters.postal.unit, query: filters, loadedAt: Date.now() });
+    showFilterCount(filters);
     if (!quakes.some((q) => q.id === state.selected)) state.selected = null;
     map.setArea(area);
     activity.show(area, filters.postal.unit, !background);
@@ -313,8 +391,11 @@ async function search({ background = false } = {}) {
       state.needsFrame = state.view !== 'map' || !$('map').clientWidth;
       if (!state.needsFrame) map.frame(area);
     }
+    setLive();
     const parts = [`Updated ${new Date().toLocaleTimeString()}`];
+    if (state.fresh.size) parts.push(`${state.fresh.size} new`);
     if (area) parts.push(area.features ? `within ${area.distance} of the ${area.label}` : `centered on ${area.label}`);
+    if (res.headers.get('x-quake-offline')) parts.push('offline: showing the last data saved on this device');
     if (emscFailed) parts.push('EMSC could not be reached, so only USGS reports are shown');
     if (received.length >= MAX_EVENTS) parts.push(`showing only the newest ${MAX_EVENTS.toLocaleString()}; narrow the search`);
     setStatus(parts.join(' · '));
@@ -324,6 +405,7 @@ async function search({ background = false } = {}) {
       err.name === 'TimeoutError' ? 'The request timed out. Try a narrower search.'
       : err instanceof TypeError ? 'Could not reach the server. Check your connection.'
       : err.message;
+    setLive(true);
     setStatus(state.loadedAt ? `${message} Showing earlier results.` : message, true);
   } finally {
     if (controller === request) {
@@ -342,9 +424,13 @@ function visibleQuakes() {
   return quakes;
 }
 
+// Read before the first search, which rewrites the address to match its filters.
+const sharedId = new URLSearchParams(location.search).get('quake');
+const onWebsite = /^https?:$/.test(location.protocol);
+
 /** Shows the quake named in a shared link (?quake=id). */
 async function openShared() {
-  const id = new URLSearchParams(location.search).get('quake');
+  const id = sharedId;
   if (!id || !/^[a-z0-9_-]{1,40}$/i.test(id)) return;
   try {
     const res = await fetch(`${QUERY_URL}?format=geojson&eventid=${id}`, { signal: anySignal(new AbortController().signal, 30e3) });
@@ -370,6 +456,61 @@ function describeWindow() {
   return $('preset').querySelector(`option[value="${time.preset}"]`).textContent;
 }
 
+/** 0 tiny, 1 small, 2 felt widely, 3 strong: one scale, so size reads the same everywhere. */
+const magBand = (m) => (m === null || m < 2.5 ? 0 : m < 4.5 ? 1 : m < 6 ? 2 : 3);
+
+/** A big card for the strongest earthquake in view, so the headline is visible before any setting. */
+function renderHero(quakes) {
+  const top = quakes.reduce((best, q) => (q.mag !== null && (!best || q.mag > best.mag) ? q : best), null);
+  const hero = $('hero');
+  hero.hidden = !top;
+  if (!top) return;
+  const details = [agoText(top.time), top.depth === null ? null : `${top.depth.toFixed(0)} km deep`];
+  const badge = el('span', 'hero-mag', magText(top.mag));
+  badge.dataset.band = String(magBand(top.mag));
+  hero.replaceChildren(badge, el('span', 'hero-label', 'Strongest in view'), el('span', 'hero-place', top.place), el('span', 'hero-meta muted', details.filter(Boolean).join(' · ')));
+  hero.onclick = () => showQuake(top);
+}
+
+const TIME_NAMES = { '': 'Today', today: 'Today', '24h': '24 hours', '7d': '7 days', '30d': '30 days', custom: 'Custom dates' };
+/** The active filters as small tags, for a phone where the filter panel is closed. */
+function renderPills(filters) {
+  const mag = filters.magnitude;
+  const strength = !mag.enabled || (mag.min === '' && mag.max === '') ? 'All sizes' : mag.max === '' ? `M ${mag.min}+` : `M ${mag.min === '' ? 0 : mag.min}–${mag.max}`;
+  const where = filters.fault.id ? `Near the ${findMajorFault(filters.fault.id)?.name ?? 'fault'}`
+    : filters.postal.enabled ? `${state.area?.label ?? filters.postal.code} · ${filters.postal.radius} ${filters.postal.unit}`
+      : 'Worldwide';
+  $('pills').replaceChildren(...[where, strength, TIME_NAMES[filters.time.enabled ? filters.time.preset : '']].map((t) => el('span', 'pill', t)));
+}
+
+/** What to say when nothing matches, with one tap to widen the search. */
+function emptyState() {
+  const box = el('li', 'quiet');
+  const q = state.query;
+  const choices = [];
+  const nextTime = { '': '7d', today: '7d', '24h': '7d', '7d': '30d' }[q?.time.enabled ? q.time.preset : ''];
+  if (nextTime) choices.push([`Look back ${nextTime === '7d' ? '7 days' : '30 days'}`, () => document.querySelector(`input[name="time-pick"][value="${nextTime}"]`).click()]);
+  if (q?.magnitude.enabled && Number(q.magnitude.min) > 0) choices.push(['Show all sizes', () => document.querySelector('input[name="mag-pick"][value=""]').click()]);
+  choices.push(['Clear all filters', () => $('reset-view').click()]);
+  box.append(el('strong', null, 'Quiet here'), el('p', 'muted', `No earthquakes match ${describeWindow().toLowerCase()}. That is often good news.`));
+  const row = el('div', 'quiet-actions');
+  for (const [label, run] of choices) {
+    const b = el('button', null, label);
+    b.type = 'button';
+    b.addEventListener('click', run);
+    row.append(b);
+  }
+  box.append(row);
+  return box;
+}
+
+/** The dot beside the status: green and pulsing while the list refreshes itself. */
+function setLive(failed = false) {
+  const dot = $('live');
+  dot.dataset.state = failed ? 'error' : $('auto').checked ? 'on' : 'off';
+  dot.title = failed ? 'Could not refresh' : $('auto').checked ? 'Live: updates every minute' : 'Auto-refresh is off';
+}
+
 function renderList(quakes) {
   const bySize = $('sort').value === 'mag';
   const sorted = [...quakes].sort((a, b) => (bySize ? (b.mag ?? -99) - (a.mag ?? -99) : b.time - a.time));
@@ -392,7 +533,10 @@ function renderList(quakes) {
     text.append(el('span', 'place', q.place), el('span', 'muted', details.filter(Boolean).join(' · ')));
     const dot = el('span', `dot depth-${depthClass(q.depth)}`);
     if (q.id === state.latestId) text.firstChild.append(el('span', 'latest-tag', 'Latest'));
-    button.append(el('span', 'mag', magText(q.mag)), text, dot);
+    const mag = el('span', 'mag', magText(q.mag));
+    mag.dataset.band = String(magBand(q.mag));
+    if (state.fresh?.has(q.id)) button.classList.add('fresh');
+    button.append(mag, text, dot);
     const item = el('li');
     item.append(button);
     return item;
@@ -400,8 +544,9 @@ function renderList(quakes) {
   if (sorted.length > LIST_LIMIT) {
     items.push(el('li', 'note', `${(sorted.length - LIST_LIMIT).toLocaleString()} more not listed. Narrow the search to see them.`));
   }
-  if (!sorted.length) items.push(el('li', 'note', 'No earthquakes match these filters.'));
+  if (!sorted.length) items.push(emptyState());
   $('list').replaceChildren(...items);
+  $('list').removeAttribute('aria-busy');
 }
 
 function render() {
@@ -412,6 +557,7 @@ function render() {
   $('summary').textContent = `${describeWindow()}${largest === null ? '' : ` · largest M ${largest.toFixed(1)}`}`;
   state.latest = quakes.reduce((best, q) => (!best || q.time > best.time ? q : best), null);
   state.latestId = state.latest?.id ?? null;
+  renderHero(quakes);
   renderList(quakes);
   markLatest();
   if (state.view === 'map') {
@@ -473,6 +619,7 @@ function syncTabs() {
 
 function setView(view) {
   state.view = view;
+  if (state.query) writeLink(state.query);
   syncTabs();
   $('map').hidden = view !== 'map';
   $('chart').hidden = view !== 'chart';
@@ -491,8 +638,81 @@ function setView(view) {
   render();
 }
 
+/** Keeps the address bar matching the search, so copying it (or reloading) gives the same view. */
+function writeLink(filters) {
+  if (!onWebsite) return;
+  const q = new URLSearchParams(encodeView(filters, state.view));
+  if (state.shared) q.set('quake', state.shared.id);
+  history.replaceState(null, '', location.pathname + (q.size ? `?${q}` : ''));
+}
+
+/** Puts the settings from a shared link into the filters. */
+function applyLink(link) {
+  const { place } = link;
+  if (place?.mode === 'place') {
+    setPlace(place.country);
+    setPlaceMode('place');
+    $('postal').value = place.code;
+    $('radius').value = String(place.radius);
+    $('unit').value = $('fault-unit').value = place.unit;
+    $('major').value = '';
+  } else if (place?.mode === 'fault') {
+    setPlace('us');
+    $('postal').value = '';
+    setPlaceMode('fault');
+    $('major').value = place.id;
+    $('fault-distance').value = String(place.distance);
+    $('unit').value = $('fault-unit').value = place.unit;
+    if (!$('faults').checked) $('faults').click();
+  }
+  if (link.magMin !== null) $('mag-min').value = String(link.magMin);
+  if (link.magMax !== null) $('mag-max').value = String(link.magMax);
+  if (link.preset) {
+    $('preset').value = link.preset;
+    if (link.preset === 'custom') {
+      const set = (prefix, when) => {
+        $(`${prefix}-date`).value = when.slice(0, 10);
+        $(`${prefix}-hour`).value = String(Number(when.slice(11, 13)));
+      };
+      set('start', link.from);
+      startPicked = true;
+      $('end-now').checked = link.to === 'now';
+      if (link.to !== 'now') set('end', link.to);
+    }
+  }
+  syncControls();
+  syncHome();
+}
+
+/** The address that opens this same search, from the last search that ran. */
+function viewLink() {
+  const query = encodeView(state.query ?? readFilters(), state.view);
+  return new URL(location.pathname, location.origin).href + (query ? `?${query}` : '');
+}
+
+async function shareView() {
+  const button = $('share-view');
+  const label = button.textContent;
+  const url = viewLink();
+  if (navigator.share) {
+    try {
+      return await navigator.share({ title: 'Quake Deck', text: 'Earthquakes on Quake Deck', url });
+    } catch (err) {
+      if (err.name === 'AbortError') return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    button.textContent = 'Link copied';
+  } catch {
+    setStatus(url);
+  }
+  setTimeout(() => { button.textContent = label; }, 2000);
+}
+
 function syncControls() {
   $('custom').hidden = $('preset').value !== 'custom';
+  syncChips();
   for (const id of ['end-date', 'end-hour']) $(id).disabled = $('end-now').checked;
   showCurrentFinish();
 }
@@ -521,7 +741,24 @@ $('filters').addEventListener('submit', (e) => {
   search();
 });
 $('filters').addEventListener('change', (e) => {
-  const { id } = e.target;
+  const { id, name, value } = e.target;
+  // The quick choices fill in the fields below them, and apply right away.
+  if (name === 'place-mode') return choosePlaceMode(value);
+  if (name === 'mag-pick') {
+    magCustom = value === 'custom';
+    if (!magCustom) [$('mag-min').value, $('mag-max').value] = [value, ''];
+    syncChips();
+    if (magCustom) $('mag-min').focus();
+    else search();
+    return;
+  }
+  if (name === 'time-pick') {
+    $('preset').value = value;
+    $('preset').dispatchEvent(new Event('change', { bubbles: true }));
+    return;
+  }
+  if (id === 'mag-min' || id === 'mag-max') magCustom = true;
+  if (id === 'fault-unit') $('unit').value = value;
   if (id === 'start-date' || id === 'start-hour') startPicked = true;
   if (id === 'preset' && e.target.value === 'custom' && !startPicked) setDateHour('start', Date.now() - 864e5);
   syncControls();
@@ -532,18 +769,25 @@ $('filters').addEventListener('change', (e) => {
     syncHome();
   }
   if (id === 'major' && e.target.value) {
+    setPlaceMode('fault');
     if ($('country').value === HERE) setPlace('us');
     $('postal').value = '';
     // Show the fault lines, so any part of the fault can be opened underground.
     if (!$('faults').checked) $('faults').click();
   }
-  if (id === 'postal' && e.target.value.trim()) $('major').value = '';
-  $('fault-unit').textContent = $('unit').value;
+  if (id === 'postal' && e.target.value.trim()) {
+    setPlaceMode('place');
+    $('major').value = '';
+  }
+  $('fault-unit').value = $('unit').value;
   syncHome();
-  if (id === 'unit') section.refreshWording();
+  if (id === 'unit' || id === 'fault-unit') section.refreshWording();
+  if (id === 'auto') setLive();
   // Picking a time range or fault applies right away. Typed values apply on Search or Enter.
   if (id === 'preset' || id === 'major') search();
 });
+$('pills').addEventListener('click', () => $('show-filters').click());
+$('pills').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('show-filters').click(); } });
 for (const id of ['refresh', 'refresh-top']) $(id).addEventListener('click', () => search({ background: true }));
 $('postal').addEventListener('input', syncHome);
 $('radius').addEventListener('input', syncHome);
@@ -730,8 +974,10 @@ function reset() {
   $('filters').reset();
   $('auto').checked = auto;
   $('dark').checked = isDark();
-  $('unit').value = $('fault-unit').textContent = unit;
+  $('unit').value = $('fault-unit').value = unit;
   setPlace('us');
+  setPlaceMode('everywhere');
+  magCustom = false;
   startPicked = false;
   setDateHour('start', Date.now() - 864e5);
   syncControls();
@@ -786,6 +1032,20 @@ for (const group of MAJOR_FAULTS) {
 }
 
 syncControls();
-if (home) applyHome();
+// A link's own place wins over the saved home; its other filters apply on top of home.
+const link = onWebsite
+  ? decodeView(location.search, {
+    countries: new Set([...$('country').options].map((o) => o.value).filter((v) => v !== HERE)),
+    faults: new Set(MAJOR_FAULTS.flatMap((g) => g.faults.map((f) => f.id))),
+  })
+  : null;
+if (home && !link?.place) applyHome();
 else syncHome();
-search().then(openShared);
+if (link) applyLink(link);
+$('share-view').hidden = !onWebsite;
+$('share-view').addEventListener('click', shareView);
+setupInstall({ buttons: document.querySelectorAll('.install'), say: (text) => setStatus(text) });
+search().then(async () => {
+  if (link?.view === 'chart') setView('chart');
+  await openShared();
+});

@@ -19,7 +19,7 @@ const HOME = { yaw: 335, pitch: 28, zoom: 1, x: 0, y: 0, pivot: null };
 const GLIDE_MS = 280;
 const KEY_STEP = 48; // pixels moved per arrow press
 const RAD = Math.PI / 180;
-const SHAKE_PX = 12; // the shake of a magnitude 5 quake, in pixels
+const SHAKE_PX = 6; // the shake of a magnitude 5 quake, in pixels
 
 export function createBlockCanvas(container, { onView, onPick, nearKm, onFault = () => {}, onStep = () => {} }) {
   const canvas = el('canvas');
@@ -172,7 +172,7 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
           const age = ageOf(item.quake);
           if (age >= 1.2) continue;
           busy = true;
-          jolt += half * 0.12 * shakeStrength(item.quake.mag) * Math.sin((2 * Math.PI * age) / 0.5) * Math.exp(-age / 0.3);
+          jolt += half * 0.06 * shakeStrength(item.quake.mag) * Math.sin((2 * Math.PI * age) / 0.5) * Math.exp(-age / 0.3);
         }
       }
       if (slipTotal + jolt !== 0) offsets = pieceOffsets(slip.vector, slipTotal + jolt);

@@ -1,14 +1,22 @@
 {
+  "id": "./",
   "name": "Quake Deck",
   "short_name": "Quake Deck",
   "description": "Recent earthquakes on a map, a timeline and beneath the ground.",
   "start_url": "./",
+  "scope": "./",
   "display": "standalone",
+  "orientation": "any",
   "background_color": "#ffffff",
-  "theme_color": "#000000",
+  "theme_color": "#ffffff",
+  "categories": ["weather", "education", "utilities"],
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
     { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
     { "src": "icons/icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Past 24 hours", "short_name": "24 hours", "url": "./?when=24h", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Strong quakes this week (4.5+)", "short_name": "Strong, 7 days", "url": "./?when=7d&min=4.5", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" }] }
   ]
 }

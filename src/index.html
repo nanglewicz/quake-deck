@@ -5,6 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="data-root" content="../data/">
   <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Quake Deck">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#131c2e" media="(prefers-color-scheme: dark)">
   <meta name="description" content="Recent earthquakes on a map, a timeline and beneath the ground.">
   <meta http-equiv="Content-Security-Policy"
         content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://server.arcgisonline.com; connect-src 'self' https://earthquake.usgs.gov https://www.seismicportal.eu https://api.zippopotam.us https://gis.ngdc.noaa.gov">
@@ -20,20 +25,25 @@
 <body>
   <nav class="appbar" aria-label="Quake Deck">
     <strong>Quake Deck</strong>
+    <button type="button" class="install" hidden>Install app</button>
     <button type="button" id="refresh-top" title="Fetch the latest data for the last search">Refresh</button>
-    <button type="button" id="show-filters" aria-pressed="false">Filters</button>
+    <button type="button" id="show-filters" aria-pressed="false">Filters <span id="filter-count" class="badge" hidden></span></button>
   </nav>
+  <div id="pills" role="button" tabindex="0" aria-label="Active filters. Tap to change." title="Change filters"></div>
   <form id="filters" novalidate>
-    <fieldset>
-      <div class="filter-title">Postal code or major fault
+    <fieldset class="place">
+      <legend class="filter-title">Where
         <span class="home-actions">
-          <button type="button" id="here" title="Search around where you are now" hidden>Use my location</button>
+          <button type="button" id="here" title="Search around where you are now" hidden>◎ Use my location</button>
           <button type="button" id="home-go" hidden>⌂ Home</button>
-          <button type="button" id="home-set" title="Open the app on this postal code and distance. Saved on this device only." hidden>Set as home</button>
-          <button type="button" id="home-clear" title="Stop opening on the saved home location" hidden>Forget home</button>
         </span>
+      </legend>
+      <div class="chips segmented-chips" role="radiogroup" aria-label="Where">
+        <label class="chip"><input type="radio" name="place-mode" value="everywhere" checked><span>Everywhere</span></label>
+        <label class="chip"><input type="radio" name="place-mode" value="place"><span>Near a place</span></label>
+        <label class="chip"><input type="radio" name="place-mode" value="fault"><span>Along a fault</span></label>
       </div>
-      <div class="fields">
+      <div class="fields" id="place-fields" hidden>
         <select id="country" aria-label="Country">
           <option value="us">United States</option>
           <option value="ca">Canada</option>
@@ -51,41 +61,62 @@
           <option value="au">Australia</option>
           <option value="cl">Chile</option>
         </select>
-        <input type="text" id="postal" placeholder="Code" size="8" aria-label="Postal code">
+        <input type="text" id="postal" placeholder="Postal code" size="10" aria-label="Postal code" autocomplete="postal-code" enterkeyhint="search">
         <span>within</span>
-        <input type="number" id="radius" value="250" min="1" step="any" aria-label="Radius">
+        <input type="number" id="radius" value="250" min="1" step="any" inputmode="decimal" aria-label="Radius">
         <select id="unit" aria-label="Distance unit">
           <option value="mi">mi</option>
           <option value="km">km</option>
         </select>
+        <span class="home-save">
+          <button type="button" id="home-set" class="link" title="Open the app on this postal code and distance. Saved on this device only." hidden>Set as home</button>
+          <button type="button" id="home-clear" class="link" title="Stop opening on the saved home location" hidden>Forget home</button>
+        </span>
       </div>
-      <div class="fields second">
+      <div class="fields" id="fault-fields" hidden>
         <select id="major" aria-label="Major fault">
-          <option value="">Major fault…</option>
+          <option value="">Choose a fault…</option>
         </select>
         <span>within</span>
-        <input type="number" id="fault-distance" value="30" min="1" step="any" aria-label="Distance from the fault">
-        <span id="fault-unit">mi</span>
+        <input type="number" id="fault-distance" value="30" min="1" step="any" inputmode="decimal" aria-label="Distance from the fault">
+        <select id="fault-unit" aria-label="Distance unit">
+          <option value="mi">mi</option>
+          <option value="km">km</option>
+        </select>
       </div>
     </fieldset>
 
     <fieldset>
-      <div class="filter-title">Magnitude</div>
-      <div class="fields">
-        <input type="number" id="mag-min" step="0.1" placeholder="Min" aria-label="Minimum magnitude">
+      <legend class="filter-title">How strong</legend>
+      <div class="chips" role="radiogroup" aria-label="Magnitude">
+        <label class="chip" title="Every recorded earthquake, most too small to feel"><input type="radio" name="mag-pick" value="" checked><span>All</span></label>
+        <label class="chip" title="Magnitude 2.5 and up: often felt nearby"><input type="radio" name="mag-pick" value="2.5"><span>2.5+</span></label>
+        <label class="chip" title="Magnitude 4.5 and up: felt widely, can cause damage"><input type="radio" name="mag-pick" value="4.5"><span>4.5+</span></label>
+        <label class="chip" title="Magnitude 6 and up: strong, can cause serious damage"><input type="radio" name="mag-pick" value="6"><span>6+</span></label>
+        <label class="chip"><input type="radio" name="mag-pick" value="custom"><span>Custom</span></label>
+      </div>
+      <div class="fields" id="mag-custom" hidden>
+        <input type="number" id="mag-min" step="0.1" inputmode="decimal" placeholder="Min" aria-label="Minimum magnitude">
         <span>to</span>
-        <input type="number" id="mag-max" step="0.1" placeholder="Max" aria-label="Maximum magnitude">
+        <input type="number" id="mag-max" step="0.1" inputmode="decimal" placeholder="Max" aria-label="Maximum magnitude">
       </div>
+      <div id="mag-hint" class="hint muted" aria-live="polite"></div>
     </fieldset>
 
     <fieldset>
-      <div class="filter-title">Time</div>
+      <legend class="filter-title">When</legend>
+      <div class="chips" role="radiogroup" aria-label="Time range">
+        <label class="chip" title="Since midnight on the map; the past 24 hours on the timeline"><input type="radio" name="time-pick" value="" checked><span>Today</span></label>
+        <label class="chip"><input type="radio" name="time-pick" value="24h"><span>24 hours</span></label>
+        <label class="chip"><input type="radio" name="time-pick" value="7d"><span>7 days</span></label>
+        <label class="chip"><input type="radio" name="time-pick" value="30d"><span>30 days</span></label>
+        <label class="chip"><input type="radio" name="time-pick" value="custom"><span>Custom</span></label>
+      </div>
       <div class="fields">
-        <select id="preset" aria-label="Time range">
+        <select id="preset" aria-label="Time range" hidden>
           <option value="" selected>Today (timeline: 24 hours)</option>
           <option value="custom">Choose hours</option>
           <option value="today">Today</option>
-          <option value="1h">Past hour</option>
           <option value="24h">Past 24 hours</option>
           <option value="7d">Past 7 days</option>
           <option value="30d">Past 30 days</option>
@@ -105,11 +136,14 @@
 
     <div class="actions" data-swipe-close>
       <button type="submit" class="primary">Search</button>
-      <button type="button" id="filters-hide">▴ Hide filters</button>
-      <button type="button" id="reset-view" title="Clear the search and show today's earthquakes worldwide">Reset</button>
+      <button type="button" id="filters-hide">Close</button>
+      <button type="button" id="reset-view" title="Clear the search and show today's earthquakes worldwide">Clear all</button>
       <button type="button" id="refresh" title="Fetch the latest data for the last search">Refresh</button>
-      <label class="switch" title="Re-run the last search every minute"><input type="checkbox" id="auto" checked> Auto-refresh</label>
-      <label class="switch"><input type="checkbox" id="dark" role="switch"> Dark mode</label>
+      <button type="button" id="share-view" title="Copy a link that opens this same search" hidden>Share view</button>
+      <span class="prefs">
+        <label class="switch" title="Re-run the last search every minute"><input type="checkbox" id="auto" checked> Auto-refresh</label>
+        <label class="switch"><input type="checkbox" id="dark" role="switch"> Dark mode</label>
+      </span>
       <div class="sheet-handle" aria-hidden="true"></div>
     </div>
   </form>
@@ -129,16 +163,23 @@
         </select>
         <button type="button" id="list-toggle" aria-expanded="true" aria-controls="list" title="Hide the list">«</button>
       </header>
+      <button type="button" id="hero" hidden></button>
       <div id="pull" aria-hidden="true"></div>
-      <ol id="list"></ol>
+      <ol id="list" aria-busy="true">
+        <li class="skeleton" aria-hidden="true"><i></i><span><b></b><b></b></span></li>
+        <li class="skeleton" aria-hidden="true"><i></i><span><b></b><b></b></span></li>
+        <li class="skeleton" aria-hidden="true"><i></i><span><b></b><b></b></span></li>
+        <li class="skeleton" aria-hidden="true"><i></i><span><b></b><b></b></span></li>
+        <li class="skeleton" aria-hidden="true"><i></i><span><b></b><b></b></span></li>
+      </ol>
     </aside>
 
     <section class="viewer">
       <div class="viewbar">
         <div role="tablist" aria-label="View">
-          <button type="button" role="tab" data-view="map" aria-selected="true">Map</button>
-          <button type="button" role="tab" data-view="chart" aria-selected="false">Timeline</button>
-          <button type="button" role="tab" id="show-list" aria-selected="false">List</button>
+          <button type="button" role="tab" data-view="map" aria-selected="true"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6.2 7-11.5A7 7 0 0 0 5 9.5C5 14.800 12 21 12 21z"/><circle cx="12" cy="9.500" r="2.500"/></svg><span>Map</span></button>
+          <button type="button" role="tab" data-view="chart" aria-selected="false"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 20h18M6 16v-5M10 16V6M14 16v-8M18 16v-3"/></svg><span>Timeline</span></button>
+          <button type="button" role="tab" id="show-list" aria-selected="false"><svg class="tab-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/></svg><span>List</span></button>
         </div>
         <div class="legend" aria-label="Depth legend">
           <span>Depth</span>
@@ -213,7 +254,8 @@
   </main>
 
   <footer>
-    <span id="status" role="status"></span>
+    <span class="statusline"><i id="live" class="live" data-state="off" title="Auto-refresh is off"></i><span id="status" role="status"></span></span>
+    <button type="button" class="install link" hidden>Install app</button>
     <details class="credits">
       <summary>Data and credits</summary>
       <div>

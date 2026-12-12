@@ -131,12 +131,37 @@ button { cursor: pointer; }
 }
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .switch { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-.filter-title { font-weight: 600; margin-bottom: 4px; }
-.home-actions { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-left: 8px; }
-.home-actions button { padding: 0 8px; font-size: 12px; font-weight: 400; }
+/* Floated, the title sits inside its group instead of on the group's border. */
+.filter-title { float: left; width: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; padding: 0; margin-bottom: 6px; font-weight: 600; font-size: 12px; letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted); }
+.filter-title + * { clear: both; }
+.home-actions { display: inline-flex; flex-wrap: wrap; gap: 4px; text-transform: none; letter-spacing: 0; }
+.home-actions button { padding: 0 8px; font-size: 12px; font-weight: 500; border-radius: 999px; color: var(--ink); }
 .home-actions [hidden] { display: none; }
-.fields.second { margin-top: 6px; }
-.fields { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.fields { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
+/* A row whose fields are all hidden takes no room. */
+.fields:not(:has(> :not([hidden]))) { display: none; }
+
+/* Quick choices: one tap applies them. */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { position: relative; display: inline-flex; cursor: pointer; }
+.chip input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.chip span { display: inline-flex; align-items: center; min-height: 28px; padding: 0 12px; border: 1px solid var(--axis); border-radius: 999px; background: var(--surface); white-space: nowrap; transition: background 0.12s, border-color 0.12s, color 0.12s; }
+.chip:hover span { border-color: var(--muted); }
+.chip input:checked + span { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.chip input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The kinds of place are one control, joined like a segmented switch. */
+.segmented-chips { gap: 0; }
+.segmented-chips .chip span { border-radius: 0; margin-left: -1px; }
+.segmented-chips .chip:first-child span { border-radius: 999px 0 0 999px; margin-left: 0; }
+.segmented-chips .chip:last-child span { border-radius: 0 999px 999px 0; }
+.segmented-chips .chip input:checked + span { position: relative; z-index: 1; }
+.hint { margin-top: 6px; font-size: 12px; max-width: 32ch; }
+.home-save { display: inline-flex; gap: 8px; }
+button.link { border: 0; background: none; padding: 0 2px; color: var(--muted); text-decoration: underline; text-underline-offset: 2px; font-size: 12px; }
+button.link:hover { color: var(--ink); }
+.badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 4px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 11px; font-weight: 700; line-height: 1; }
+[aria-pressed="true"] > .badge { background: var(--on-accent); color: var(--accent); }
+.prefs { display: inline-flex; align-items: center; gap: 12px; padding-left: 12px; border-left: 1px solid var(--grid); color: var(--muted); }
 #custom { display: grid; grid-template-columns: repeat(4, auto); align-items: center; gap: 4px 6px; }
 #custom :disabled { opacity: 0.55; }
 .actions { display: flex; align-items: center; gap: 12px; margin-left: auto; align-self: flex-end; }
@@ -445,6 +470,12 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 4px 
   body.show-filters .actions { position: sticky; bottom: 0; z-index: 2; margin-top: auto; gap: 8px 12px; padding: 10px 0; background: var(--surface); border-top: 1px solid var(--grid); }
   .actions .primary { order: 3; flex: 1; min-height: 44px; font-size: 16px; }
   #filters-hide { display: block; order: 2; min-height: 44px; }
+  .prefs { padding-left: 0; border-left: 0; gap: 16px; }
+  /* Larger quick choices, easy to hit with a thumb. */
+  .chip span { min-height: 38px; padding: 0 14px; }
+  .filter-title { font-size: 12px; }
+  #filters fieldset + fieldset { padding-top: 12px; border-top: 1px solid var(--grid); }
+  .hint { max-width: none; }
   /* A line break keeps Hide and Search together on their own row. */
   .actions::after { content: ''; order: 1; width: 100%; }
   .actions > :not(.primary, #filters-hide, .sheet-handle) { order: 0; }
@@ -628,3 +659,124 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 4px 
 
 /* The sentence about a sinking plate at the top of the fault list. */
 .plate-note { margin: 8px 0; padding: 8px 10px; border-left: 4px solid var(--slab); background: var(--plane); border-radius: 0 6px 6px 0; }
+
+/* One Install button at a time: the top bar's on a phone, the footer's elsewhere. */
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+  footer .install { display: none; }
+}
+
+/* ---------- Modern pass: hero, live, motion, empty states ---------- */
+.tab-icon { display: none; }
+.tab-icon, .tab-icon * { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+/* One scale for size: calm for small, warm for widely felt, red for strong. */
+[data-band="2"].mag, .hero-mag[data-band="2"] { --band: var(--now); }
+[data-band="3"].mag, .hero-mag[data-band="3"] { --band: var(--error); }
+.quake .mag[data-band="2"] { color: var(--now); }
+.quake .mag[data-band="3"] { color: var(--error); }
+.quake .mag[data-band="0"] { color: var(--muted); font-weight: 500; }
+
+/* The strongest quake in view. */
+#hero {
+  flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 14px; row-gap: 2px; align-items: center;
+  width: calc(100% - 24px); margin: 12px; padding: 12px 14px; text-align: left; min-height: 0;
+  border: 1px solid var(--grid); border-radius: 16px;
+  background: linear-gradient(135deg, var(--plane), var(--surface));
+  transition: border-color 0.15s, transform 0.15s;
+}
+#hero:hover { border-color: var(--axis); transform: translateY(-1px); }
+.hero-mag { grid-row: 1 / span 3; display: grid; place-items: center; width: 64px; height: 64px; border-radius: 18px; background: var(--accent); color: var(--on-accent); font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.hero-mag[data-band="2"] { background: var(--now); color: #fff; }
+.hero-mag[data-band="3"] { background: var(--error); color: #fff; }
+:root[data-theme="dark"] .hero-mag[data-band="2"], :root[data-theme="dark"] .hero-mag[data-band="3"] { color: #0b1220; }
+.hero-label { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.hero-place { font-size: 15px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+.hero-meta { font-size: 12px; }
+aside.collapsed #hero { display: none; }
+
+/* Live status. */
+.statusline { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.live { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--axis); }
+.live[data-state="on"] { background: #16a34a; animation: live-pulse 2.2s ease-out infinite; }
+.live[data-state="error"] { background: var(--error); }
+@keyframes live-pulse { 0% { box-shadow: 0 0 0 0 rgb(22 163 74 / 0.55); } 70%, 100% { box-shadow: 0 0 0 7px rgb(22 163 74 / 0); } }
+
+/* A new earthquake glows in the list for a moment. */
+.quake.fresh { animation: fresh-glow 4s ease-out; }
+@keyframes fresh-glow { 0%, 25% { background: color-mix(in srgb, var(--now) 22%, transparent); box-shadow: inset 3px 0 0 var(--now); } 100% { background: transparent; box-shadow: inset 3px 0 0 transparent; } }
+
+/* While loading: a thin bar across the map, and grey placeholders in the list. */
+.stage::after { content: ''; position: absolute; left: 0; top: 0; z-index: 900; width: 100%; height: 3px; pointer-events: none; opacity: 0; transition: opacity 0.2s; background: linear-gradient(90deg, transparent, var(--accent), transparent) no-repeat; background-size: 40% 100%; animation: load-bar 1.1s linear infinite; }
+body.loading .stage::after { opacity: 1; }
+@keyframes load-bar { from { background-position: -40% 0; } to { background-position: 140% 0; } }
+.skeleton { display: flex; align-items: center; gap: 12px; padding: 14px; border-bottom: 1px solid var(--grid); }
+.skeleton i { flex: none; width: 34px; height: 22px; border-radius: 6px; }
+.skeleton span { flex: 1; display: flex; flex-direction: column; gap: 8px; }
+.skeleton b { height: 10px; border-radius: 5px; }
+.skeleton b:last-child { width: 55%; }
+.skeleton i, .skeleton b { background: linear-gradient(90deg, var(--grid) 25%, var(--plane) 50%, var(--grid) 75%); background-size: 300% 100%; animation: shimmer 1.4s ease-in-out infinite; }
+@keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+
+/* Nothing found. */
+.quiet { padding: 36px 24px; text-align: center; }
+.quiet strong { display: block; font-size: 18px; }
+.quiet p { margin: 6px auto 16px; max-width: 30ch; }
+.quiet-actions { display: flex; flex-direction: column; align-items: stretch; gap: 8px; max-width: 260px; margin: 0 auto; }
+.quiet-actions button:first-child { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
+.quiet-actions button { padding: 8px 14px; border-radius: 999px; }
+
+#pills { display: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .live[data-state="on"], .quake.fresh, .stage::after, .skeleton i, .skeleton b { animation: none; }
+  #hero { transition: none; }
+}
+
+/* Phones: a bottom tab bar, bigger type and touch targets, active filters as tags. */
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+  body { font-size: 15px; }
+  .appbar strong { font-size: 18px; letter-spacing: -0.01em; }
+  #pills { display: flex; gap: 6px; padding: 8px 10px; overflow-x: auto; scrollbar-width: none; background: var(--surface); border-bottom: 1px solid var(--grid); cursor: pointer; }
+  #pills::-webkit-scrollbar { display: none; }
+  body.show-filters #pills { display: none; }
+  .pill { flex: none; padding: 5px 12px; border: 1px solid var(--axis); border-radius: 999px; background: var(--plane); font-size: 13px; font-weight: 500; white-space: nowrap; }
+  .pill:first-child { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+
+  button, select, input:not([type="checkbox"]):not([type="range"]) { min-height: 44px; }
+  .chip span { min-height: 44px; padding: 0 16px; }
+  .filter-title { font-size: 13px; }
+  .hint { font-size: 13px; }
+  .quake { padding: 14px; gap: 12px; }
+  .quake .mag { width: 40px; font-size: 20px; }
+  .quake .muted { font-size: 13px; }
+  #hero { width: calc(100% - 20px); margin: 10px; }
+  .quiet-actions button { min-height: 48px; }
+
+  /* The view tabs become a bar along the bottom, with the layer controls as a strip on top. */
+  .viewbar { display: contents; }
+  .layer-controls { order: 0; margin-left: 0; padding: 6px 8px; justify-content: space-between; background: var(--surface); border-bottom: 1px solid var(--grid); }
+  .stage { order: 1; }
+  #section { order: 2; }
+  #playbar { order: 3; }
+  .viewbar > [role="tablist"] { order: 4; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: var(--surface); border-top: 1px solid var(--grid); }
+  .viewbar > [role="tablist"] [role="tab"], .viewbar > [role="tablist"] #show-list {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    min-height: 56px; padding: 6px 4px; border: 0; border-radius: 0; background: transparent; color: var(--muted); font-size: 12px; font-weight: 600;
+  }
+  .viewbar > [role="tablist"] [role="tab"][aria-selected="true"] { background: transparent; color: var(--ink); box-shadow: inset 0 3px 0 var(--accent); }
+  .tab-icon { display: block; width: 24px; height: 24px; }
+  /* The list sheet covers the map but stops above the tab bar. */
+  body.show-list aside { top: 0; bottom: 56px; }
+  /* Tags above the status line already say what is on. */
+  #status { font-size: 12px; }
+}
+@media (max-height: 500px) and (pointer: coarse) {
+  .viewbar > [role="tablist"] [role="tab"], .viewbar > [role="tablist"] #show-list { min-height: 40px; flex-direction: row; gap: 6px; }
+  body.show-list aside { bottom: 40px; }
+  #pills { display: none; }
+}
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+  .segmented-chips { flex-wrap: nowrap; }
+  .segmented-chips .chip { flex: 1 1 auto; }
+  .segmented-chips .chip span { justify-content: center; width: 100%; padding: 0 8px; }
+}
