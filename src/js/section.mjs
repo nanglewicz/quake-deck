@@ -1541,6 +1541,15 @@ export function createSection({ map, elements, setStatus, unit, card }) {
     }
   }
   closeButton.addEventListener('click', close);
+  // The map above the Underground View is out of the way, to give the view the whole height; this brings it back.
+  const mapToggle = panel.querySelector('#section-map');
+  mapToggle.addEventListener('click', () => {
+    const shown = panel.parentElement.classList.toggle('map-shown');
+    mapToggle.setAttribute('aria-pressed', String(shown));
+    mapToggle.textContent = shown ? 'Hide map' : 'Show map';
+    map.resize();
+    if (shown && selected) frameStretch(view?.portion ?? selected);
+  });
   views.addEventListener('click', (event) => {
     const button = event.target.closest('button');
     if (!button) return;
