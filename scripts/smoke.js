@@ -104,7 +104,7 @@ app.whenReady().then(async () => {
     await settle();
     await snap('10-hours-fixed-finish');
     await sleep(1500);
-    await click('#refresh');
+    await click('#refresh-top');
     await settle();
     await snap('11-after-refresh');
     // Replay: play, pause part way, scrub, run to the end, then stop.

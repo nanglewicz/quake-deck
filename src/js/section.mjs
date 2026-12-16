@@ -12,14 +12,17 @@ import { createSectionCanvas, NEAR_KM } from './section-draw.mjs';
 import { createBlockCanvas } from './section-3d.mjs';
 import { movementMeanings, plainMovement, MOVEMENTS, TERMS } from './terms.mjs';
 import { el, cssVar, anySignal } from './format.mjs';
+import { loadImagery, loadElevations } from './imagery.mjs';
 import { onThemeChange } from './theme.mjs';
 import { loadSlabs, slabsIfLoaded, loadRecentFaults, loadCrust, crustIfLoaded } from './extra-data.mjs';
 import { slabDepthAt, fillGaps, plateShape, sinkingPlate } from './slab.mjs';
 import { fillSlabGrid, slabSolid } from './slab-body.mjs';
 import { crustDepthAt } from './crust.mjs';
 import {
-  arrowSets, lateralUnknown, rockBoundaryKm, majorPlates, slipSenses, faultParts, faultRake, slipVector, pushArrows, signedDistance, isOnFault, faultSurface, surfaceDistance,
+  arrowSets, lateralUnknown, rockBoundaryKm, majorPlates, slipSenses, faultParts, faultRake, slipVector, pushArrows, signedDistance, isOnFault, faultSurface, surfaceDistance, distanceToFault, faultPlane,
 } from './quake-motion.mjs';
+import { rankFaults, senseOfRake } from './attribution.mjs';
+import { fetchDetail } from './detail.mjs';
 import { faultsNear, recentFacts, lastMoved } from './recent-faults.mjs';
 
 const ELEVATION_URL = 'https://gis.ngdc.noaa.gov/arcgis/rest/services/DEM_mosaics/DEM_global_mosaic/ImageServer/getSamples';
@@ -53,7 +56,23 @@ const BOUNDARY_COLOR = '#be123c';
 const PLATE_SNAP_KM = 30;
 const wrap = (lon) => ((((lon + 180) % 360) + 360) % 360) - 180;
 
+let noaaDownUntil = 0; // when NOAA's service fails, other sources are used for a few minutes
+
+/** Heights for these points: from NOAA, or from terrain tiles when NOAA cannot be reached. */
 async function fetchElevation(wanted, signal) {
+  if (Date.now() >= noaaDownUntil) {
+    try {
+      // A short wait: when NOAA is slow, the terrain tiles are quicker than waiting it out.
+      return await fetchNoaa(wanted, anySignal(signal, 6e3));
+    } catch (err) {
+      if (signal.aborted) throw err;
+      noaaDownUntil = Date.now() + 5 * 60e3;
+    }
+  }
+  return loadElevations(wanted, signal);
+}
+
+async function fetchNoaa(wanted, signal) {
   const points = wanted.map((p) => [+wrap(p.lon).toFixed(5), +p.lat.toFixed(5)]);
   const body = new URLSearchParams({
     geometry: JSON.stringify({ points, spatialReference: { wkid: 4326 } }),
@@ -74,7 +93,7 @@ async function fetchElevation(wanted, signal) {
 }
 
 export function createSection({ map, elements, setStatus, unit, card }) {
-  const { panel, plot, cards, title, note, pickButton, faultsToggle, hint, views, trueScale, closeButton, exaggeration, surfaceToggle, slabToggle, slabLabel, detailsToggle } = elements;
+  const { panel, plot, cards, title, note, pickButton, faultsToggle, hint, views, trueScale, closeButton, exaggeration, surfaceToggle, satelliteToggle, satelliteOpacity, slabToggle, slabLabel, detailsToggle } = elements;
   const leaflet = map.leaflet;
   const flatHost = el('div', 'stack');
   const blockHost = el('div', 'stack');
@@ -98,13 +117,18 @@ export function createSection({ map, elements, setStatus, unit, card }) {
   function pin(quake, x, y) {
     pinned?.remove();
     pinned = null;
+    pinnedQuake = null;
     if (!quake) return;
+    pinnedQuake = quake;
+    wantDetail(quake);
     pinned = el('div', 'pinned-card');
+    pinnedNote = el('div', 'attribution');
     const close = el('button', 'close-card', '×');
     close.type = 'button';
     close.setAttribute('aria-label', 'Close');
     close.addEventListener('click', () => pin());
-    pinned.append(card(quake), close);
+    pinned.append(card(quake), pinnedNote, close);
+    fillNote();
     plot.append(pinned);
     const [w, h] = [pinned.offsetWidth, pinned.offsetHeight];
     // Beside the dot where there is room, always inside the picture.
@@ -117,6 +141,13 @@ export function createSection({ map, elements, setStatus, unit, card }) {
   const selectionRenderer = L.svg({ pane: 'selection', padding: 0.5 });
   const handles = L.layerGroup().addTo(leaflet);
   const elevations = new Map();
+  const pictures = new Map();
+  const details = new Map(); // USGS records by quake id: focal mechanism and location errors, or null when there are none
+  const asked = new Set();
+  const attributions = new Map(); // which fault each quake in the block most likely belongs to, by quake id
+  let pendingDetails = 0;
+  let pinnedQuake = null;
+  let pinnedNote = null;
   const hidden = new Set(); // faults switched off in the Underground view
 
   let quakes = [];
@@ -427,6 +458,85 @@ export function createSection({ map, elements, setStatus, unit, card }) {
     };
   }
 
+  /** The other faults of the block as candidates for attribution: each trace with its dip, orientation and motion. */
+  function otherCandidates(blockFaults) {
+    const keys = new Map();
+    return blockFaults.flatMap(({ feature, points }) => {
+      if (!keys.has(feature)) keys.set(feature, `f${keys.size}`);
+      const step = Math.max(1, Math.ceil((points.length - 1) / 40));
+      const trace = points.filter((_, i) => i % step === 0 || i === points.length - 1);
+      if (trace.length < 2) return [];
+      const shape = faultShape(feature.properties);
+      const strike = azimuthOf(trace.at(-1)[0] - trace[0][0], trace.at(-1)[1] - trace[0][1]);
+      const lean = sectionDip(shape, strike, shape.direction ?? 90);
+      const dip = lean ? shape.dipBest : 90;
+      const dipAz = lean
+        ? [strike + 90, strike - 90].sort((a, b) => angleBetween(a, shape.direction ?? a) - angleBetween(b, shape.direction ?? b))[0]
+        : strike + 90;
+      const surface = faultSurface(trace, dip, dipAz);
+      if (!surface) return [];
+      const { rake } = faultRake(feature.properties.average_rake, feature.properties.slip_type, feature.properties.catalog_name);
+      return [{
+        key: keys.get(feature), name: feature.properties.name || 'unnamed fault', surface, dipKnown: Boolean(lean),
+        plane: faultPlane({ strike, dip, dipDirection: dipAz }), vector: slipVector(strike, dip, rake, dipAz),
+      }];
+    });
+  }
+
+  /** Asks USGS for the record of an earthquake once: its focal mechanism and how well its place is known. */
+  function wantDetail(quake) {
+    if (asked.has(quake.id) || quake.source === 'EMSC') return;
+    asked.add(quake.id);
+    pendingDetails++;
+    fetchDetail(quake.id, AbortSignal.timeout(20e3)).then((found) => details.set(quake.id, found)).finally(() => {
+      pendingDetails--;
+      clearTimeout(detailTimer);
+      // Several arrive together: redraw once.
+      detailTimer = setTimeout(() => {
+        if (panel.hidden || !view) return;
+        if (mode === '3d') update();
+        fillNote();
+      }, 250);
+    });
+  }
+  let detailTimer = 0;
+
+  /** The larger quakes of the block, which are the ones that have a mechanism, a dozen at a time. */
+  function wantDetails(inBlock) {
+    const larger = inBlock.filter((q) => q.quake.mag >= 4.5 && q.attr.ranked.length && !asked.has(q.quake.id)).sort((a, b) => b.quake.mag - a.quake.mag);
+    for (const q of larger) {
+      if (pendingDetails >= 12) break;
+      wantDetail(q.quake);
+    }
+  }
+
+  /** What the open earthquake card says about the fault it belongs to. */
+  function fillNote() {
+    if (!pinnedNote || !pinnedQuake) return;
+    const attr = attributions.get(pinnedQuake.id);
+    pinnedNote.replaceChildren();
+    if (!attr) return;
+    const detail = details.get(pinnedQuake.id);
+    const far = (km) => distanceText(km, unit());
+    const [first, second] = attr.ranked;
+    const lines = [];
+    if (attr.label === 'likely') lines.push(`Most likely on the ${first.name}, ${far(first.distanceKm)} from it.`);
+    else if (attr.label === 'possible' && second && second.share >= 0.15) lines.push(`Could be on the ${first.name} (${far(first.distanceKm)}) or the ${second.name} (${far(second.distanceKm)}). The place is too uncertain to say which.`);
+    else if (attr.label === 'possible') lines.push(`Possibly on the ${first.name}, ${far(first.distanceKm)} from it, but not certain.`);
+    else lines.push('Not clearly on any fault mapped here. Many quakes happen on faults that are not on the map.');
+    const fit = attr.top?.fit;
+    if (fit && detail?.planes) {
+      const kind = detail.kind === 'moment-tensor' ? 'moment tensor' : 'focal mechanism';
+      lines.push(`USGS's ${kind} shows ${senseOfRake(fit.rake)} motion, which ${fit.factor >= 0.6 ? 'agrees with' : 'differs from'} the mapped fault.`);
+    } else if (asked.has(pinnedQuake.id) && !details.has(pinnedQuake.id)) {
+      lines.push('Checking USGS for a focal mechanism…');
+    } else if (detail === null || !detail?.planes) {
+      lines.push('USGS has not published a focal mechanism for it, so any slip drawn follows the fault.');
+    }
+    if (attr.top?.key === 'selected') lines.push('Its slip is shown on the selected fault.');
+    pinnedNote.append(el('strong', null, 'Which fault'), ...lines.map((t) => el('p', 'muted', t)));
+  }
+
   /** Everything the 3D block draws, in km east and north of the middle of the stretch. */
   function blockModel() {
     const { portion, shape, heading, lean, box, origin, feature, level } = view;
@@ -508,6 +618,8 @@ export function createSection({ map, elements, setStatus, unit, card }) {
       });
       terrain = {
         size: GRID, values: terrain.values, names,
+        points: view.samples,
+        imagery: satelliteToggle.checked ? pictures.get(terrain.key)?.imagery ?? null : null,
         plates: cells.map((n) => majors.length > 1 && majors.indexOf(n) > 0),
         cells: cells.map((n) => Math.max(0, majors.indexOf(n))),
       };
@@ -554,24 +666,49 @@ export function createSection({ map, elements, setStatus, unit, card }) {
       console.info(`Rake of ${feature.properties.name || 'unnamed fault'} contradicts its slip type (${slipType}); drawn from the slip type.`);
     }
     // The surface the block is cut along follows the drawn trace, not just its average direction.
-    const surface = vector ? faultSurface(stretchPoints.map(local), lean ? shape.dipBest : 90, dipDirection) : null;
+    const dipNow = lean ? shape.dipBest : 90;
+    const surface = faultSurface(stretchPoints.map(local), dipNow, dipDirection);
     const slip = {
-      vector, plane: vector?.plane ?? null, surface, rake: rakeInfo, parts, push: vector ? pushArrows(vector, rakeInfo.rake) : null,
+      vector, plane: vector?.plane ?? null, surface: vector ? surface : null, rake: rakeInfo, parts, push: vector ? pushArrows(vector, rakeInfo.rake) : null,
       extent: portion.length, dipKnown: Boolean(lean),
     };
+    // Each quake is weighed against every mapped fault in the block, not only the selected one. It moves the selected
+    // fault only when that is the fault it most likely belongs to, and then along its own focal mechanism where known.
+    const candidates = [
+      ...(surface ? [{
+        key: 'selected', name: feature.properties.name || 'unnamed fault', surface, dipKnown: Boolean(lean),
+        plane: vector?.plane ?? faultPlane({ strike: strikeNow, dip: dipNow, dipDirection }), vector,
+      }] : []),
+      ...(view.otherCandidates ??= otherCandidates(view.blockFaults)),
+    ];
+    candidates.forEach((c, i) => Object.assign(c, { id: i, ref: c.ref ?? c }));
+    view.attributed ??= new Map();
     for (const q of quakesIn) {
       const spot = [q.east, q.north, -q.quake.depth];
       q.signed = vector ? (surface ? surfaceDistance(surface, spot) : signedDistance(vector.plane, spot)) : null;
-      q.onFault = Boolean(vector) && !q.beyond && isOnFault(q.signed);
+      const detail = details.get(q.quake.id) ?? null;
+      let known = view.attributed.get(q.quake.id);
+      if (!known || known.detail !== detail) {
+        known = { detail, result: rankFaults(candidates.map((c) => ({ ...c, distanceKm: distanceToFault(c.surface, spot) })), detail) };
+        view.attributed.set(q.quake.id, known);
+      }
+      q.attr = known.result;
+      attributions.set(q.quake.id, q.attr);
+      // The quake slips the fault it is matched to, along its own mechanism or else that fault's mapped motion.
+      const hanging = q.attr.top ? q.attr.top.fit?.slip ?? q.attr.top.ref?.vector?.hanging ?? null : null;
+      q.slipCut = hanging ? q.attr.top.ref.id : null;
+      q.slipDir = hanging ? { hanging, footwall: hanging.map((v) => -v) } : null;
+      q.onFault = hanging ? q.attr.top.key === 'selected' : false;
     }
+    wantDetails(quakesIn);
     return {
-      slip,
+      slip, cuts: Object.fromEntries(candidates.map((c) => [c.id, { surface: c.surface, vector: c.vector }])),
       slabSolid: slabOn ? solid : null, slabName: sinking?.name ?? null, slabTopAt: slabOn ? solid.depthAt : null,
       rock, motion, zone, boundary, arrows, level, levels: view.steps.length, stepName: view.steps[level].name,
       prev: level > 0 ? { half: view.steps[level - 1].half, depth: view.steps[level - 1].depth, name: view.steps[level - 1].name } : null,
       center: [0, 0], rotate: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
       heading, name: feature.properties.name || 'Unnamed fault', half: box, depth, exaggeration: Number(exaggeration.value),
-      showSurface: simple() || surfaceToggle.checked, terrain, plane, simple: simple(), unit: unit(),
+      showSurface: simple() || surfaceToggle.checked, satelliteOpacity: Number(satelliteOpacity.value) / 100, terrain, plane, simple: simple(), unit: unit(),
       others: view.blockFaults.map((fault) => {
         const on = faultOn(fault.feature);
         return { ...(on ? neighbour(fault, depth) : faintTrace(fault)), feature: fault.feature, shown: on, focus: simple() && fault.feature === focused };
@@ -1148,13 +1285,18 @@ export function createSection({ map, elements, setStatus, unit, card }) {
     placeHandles();
     if (fit) frameStretch(view.portion);
     listFaults();
-    if (known) return;
+    if (known) {
+      if (mode === '3d') wantImagery(key, view.samples);
+      return;
+    }
     const current = view;
     const [from, to] = [-current.half, current.half];
     const grid = mode === '3d';
+    // The pictures do not depend on the heights, so they load alongside them.
+    if (grid) wantImagery(key, current.samples);
     try {
       const values = await fetchElevation(current.samples, anySignal(controller.signal, 45e3));
-      const loaded = { from, to, values, grid };
+      const loaded = { from, to, values, grid, key };
       elevations.set(key, loaded);
       if (current !== view) return;
       ground = loaded;
@@ -1163,6 +1305,23 @@ export function createSection({ map, elements, setStatus, unit, card }) {
       ground ??= null;
     }
     update();
+  }
+
+  /** Starts loading satellite pictures for a block, a rough one first, and draws each as soon as it arrives. */
+  function wantImagery(key, points) {
+    if (!satelliteToggle.checked || pictures.has(key)) return;
+    const entry = { imagery: null };
+    pictures.set(key, entry);
+    if (pictures.size > 8) pictures.delete(pictures.keys().next().value);
+    const show = (mosaic) => {
+      if (!mosaic) return;
+      entry.imagery = mosaic;
+      if (ground?.key === key && mode === '3d') update();
+    };
+    // Its own time limit: a newer search for terrain must not cancel pictures this block still needs.
+    loadImagery(points, AbortSignal.timeout(45e3), show).then(show, () => {}).finally(() => {
+      if (!entry.imagery) pictures.delete(key);
+    });
   }
 
   /** Starts over on the selected stretch, framed at home. */
@@ -1414,6 +1573,16 @@ export function createSection({ map, elements, setStatus, unit, card }) {
   trueScale.addEventListener('change', () => update({ fresh: true }));
   exaggeration.addEventListener('change', () => update());
   surfaceToggle.addEventListener('change', () => update());
+  satelliteOpacity.addEventListener('input', () => {
+    try { localStorage.setItem('quakeDeck.satelliteOpacity', satelliteOpacity.value); } catch { /* kept until the page closes */ }
+    update();
+  });
+  try { satelliteOpacity.value = localStorage.getItem('quakeDeck.satelliteOpacity') ?? satelliteOpacity.value; } catch { /* the default is used */ }
+  satelliteToggle.addEventListener('change', () => {
+    satelliteOpacity.disabled = !satelliteToggle.checked;
+    if (satelliteToggle.checked && ground?.key && view) wantImagery(ground.key, view.samples);
+    update();
+  });
   slabToggle.addEventListener('change', () => (mode === '3d' ? update() : refresh({ fresh: true })));
   onThemeChange(() => drawShapes());
   /** Redraws the words and the picture after the unit or the level of detail changes. */
@@ -1465,7 +1634,7 @@ export function createSection({ map, elements, setStatus, unit, card }) {
             trueKm: Math.min(...dense.map((p) => hav(p, q))),
             along: at ? at.u : null, acrossFromTrace: at ? at.d : null,
             in2D: two.has(id), x2D: two.get(id)?.x ?? null, plane2D: two.get(id)?.fromPlane ?? null,
-            in3D: three.has(id), east: three.get(id)?.east ?? null, north: three.get(id)?.north ?? null, plane3D: three.get(id)?.fromPlane ?? null,
+            in3D: three.has(id), label: three.get(id)?.attr?.label ?? null, top: three.get(id)?.attr?.top?.name ?? null, onFault: three.get(id)?.onFault ?? null, east: three.get(id)?.east ?? null, north: three.get(id)?.north ?? null, plane3D: three.get(id)?.fromPlane ?? null,
           };
         }),
       };

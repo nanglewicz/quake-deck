@@ -12,7 +12,7 @@
   <meta name="theme-color" content="#131c2e" media="(prefers-color-scheme: dark)">
   <meta name="description" content="Recent earthquakes on a map, a timeline and beneath the ground.">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://server.arcgisonline.com; connect-src 'self' https://earthquake.usgs.gov https://www.seismicportal.eu https://api.zippopotam.us https://gis.ngdc.noaa.gov">
+        content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://server.arcgisonline.com https://s3.amazonaws.com; connect-src 'self' https://earthquake.usgs.gov https://www.seismicportal.eu https://api.zippopotam.us https://gis.ngdc.noaa.gov">
   <title>Quake Deck</title>
   <link rel="icon" type="image/png" href="icons/icon-32.png">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
@@ -24,8 +24,14 @@
 </head>
 <body>
   <nav class="appbar" aria-label="Quake Deck">
-    <strong>Quake Deck</strong>
-    <button type="button" class="install" hidden>Install app</button>
+    <strong class="brand"><img src="icons/icon-32.png" alt="" width="22" height="22">Quake Deck</strong>
+    <button type="button" class="install phone-install" hidden>Install app</button>
+    <div id="tools" role="group" aria-label="App">
+      <label class="switch" title="Re-run the last search every minute"><input type="checkbox" id="auto" checked> Auto-refresh</label>
+      <label class="switch"><input type="checkbox" id="dark" role="switch"> Dark mode</label>
+      <button type="button" id="share-view" title="Copy a link that opens this same search" hidden>Share view</button>
+      <button type="button" class="install" hidden>Install app</button>
+    </div>
     <button type="button" id="refresh-top" title="Fetch the latest data for the last search">Refresh</button>
     <button type="button" id="show-filters" aria-pressed="false">Filters <span id="filter-count" class="badge" hidden></span></button>
   </nav>
@@ -138,32 +144,20 @@
       <button type="submit" class="primary">Search</button>
       <button type="button" id="filters-hide">Close</button>
       <button type="button" id="reset-view" title="Clear the search and show today's earthquakes worldwide">Clear all</button>
-      <button type="button" id="refresh" title="Fetch the latest data for the last search">Refresh</button>
-      <button type="button" id="share-view" title="Copy a link that opens this same search" hidden>Share view</button>
-      <span class="prefs">
-        <label class="switch" title="Re-run the last search every minute"><input type="checkbox" id="auto" checked> Auto-refresh</label>
-        <label class="switch"><input type="checkbox" id="dark" role="switch"> Dark mode</label>
-      </span>
       <div class="sheet-handle" aria-hidden="true"></div>
     </div>
   </form>
 
-  <section id="activity" aria-label="Recent activity here" hidden></section>
-
   <main>
     <aside>
       <header>
-        <div>
-          <h1 id="count">Earthquakes</h1>
-          <div id="summary" class="muted"></div>
-        </div>
+        <h1><span id="count">Earthquakes</span><span id="summary" class="muted"></span></h1>
         <select id="sort" aria-label="Sort list">
           <option value="time">Newest</option>
           <option value="mag">Largest</option>
         </select>
         <button type="button" id="list-toggle" aria-expanded="true" aria-controls="list" title="Hide the list">«</button>
       </header>
-      <button type="button" id="hero" hidden></button>
       <div id="pull" aria-hidden="true"></div>
       <ol id="list" aria-busy="true">
         <li class="skeleton" aria-hidden="true"><i></i><span><b></b><b></b></span></li>
@@ -223,6 +217,8 @@
             </select>
           </label>
           <label class="switch" data-for="3d" data-detail hidden><input type="checkbox" id="section-surface" checked> Ground surface</label>
+          <label class="switch" data-for="3d" hidden title="Lay satellite pictures over the ground"><input type="checkbox" id="section-satellite" checked> Satellite</label>
+          <label class="opacity" data-for="3d" hidden title="How solid the satellite picture is. Lower to see through the ground."><span class="visually-hidden">Satellite opacity</span><input type="range" id="section-satellite-opacity" min="20" max="100" value="65" aria-label="Satellite opacity"></label>
           <label class="switch" id="section-slab-label" hidden title="Shows the top of a plate that dives beneath here"><input type="checkbox" id="section-slab" checked> Sinking plate</label>
           <button type="button" id="show-details" aria-pressed="false">About</button>
           <button type="button" id="cards-toggle" aria-expanded="true" aria-controls="section-cards" title="Hide the list of faults to give the picture the room">Hide faults</button>
@@ -255,11 +251,10 @@
 
   <footer>
     <span class="statusline"><i id="live" class="live" data-state="off" title="Auto-refresh is off"></i><span id="status" role="status"></span></span>
-    <button type="button" class="install link" hidden>Install app</button>
     <details class="credits">
       <summary>Data and credits</summary>
       <div>
-        <p>Earthquakes: USGS Earthquake Hazards Program and, when chosen, the <a href="https://www.seismicportal.eu/" target="_blank" rel="noopener">Euro-Mediterranean Seismological Centre (EMSC)</a>, CC BY 4.0. A quake reported by both is listed once, using the USGS report. Postal codes: Zippopotam.us. Elevation: NOAA NCEI.</p>
+        <p>Earthquakes: USGS Earthquake Hazards Program and, when chosen, the <a href="https://www.seismicportal.eu/" target="_blank" rel="noopener">Euro-Mediterranean Seismological Centre (EMSC)</a>, CC BY 4.0. A quake reported by both is listed once, using the USGS report. Postal codes: Zippopotam.us. Elevation: NOAA NCEI, with <a href="https://registry.opendata.aws/terrain-tiles/" target="_blank" rel="noopener">AWS terrain tiles</a> as a backup (GEBCO, NASA, USGS and others). Satellite pictures in the 3D view: Esri, Maxar, Earthstar Geographics.</p>
         <p>Faults: <a href="https://github.com/GEMScienceTools/gem-global-active-faults" target="_blank" rel="noopener">GEM Global Active Faults</a>, CC BY-SA 4.0, trimmed for this app.</p>
         <p>Plates sinking underground: <a href="https://www.usgs.gov/data/slab2-comprehensive-subduction-zone-geometry-model" target="_blank" rel="noopener">USGS Slab2</a> (Hayes and others, 2018), public domain. When you click a U.S. fault, when it last moved comes from the <a href="https://www.usgs.gov/programs/earthquake-hazards/faults" target="_blank" rel="noopener">USGS Quaternary Fault and Fold Database</a>, public domain, trimmed for this app.</p>
         <p>Plates: Bird (2003) PB2002, <a href="https://github.com/fraxen/tectonicplates" target="_blank" rel="noopener">GeoJSON by Hugo Ahlenius</a>, ODC-By. Basemap: Esri.</p>

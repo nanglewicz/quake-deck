@@ -303,6 +303,8 @@ h1 { font-size: 16px; margin: 0; }
 .pinned-card .popup p { margin: 6px 0 0; }
 .pinned-card .popup a { color: var(--accent); }
 .pinned-card .close-card { position: absolute; top: 4px; right: 4px; border: 0; padding: 0 6px; font-size: 18px; }
+.pinned-card .attribution { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--axis); font-size: 0.92em; }
+.pinned-card .attribution p { margin: 4px 0 0; }
 #section-cards .fact { font-size: 14px; }
 .fault-name { font-weight: 600; }
 .fault-where { display: block; margin-left: 15px; font-size: 12px; font-weight: 400; color: var(--muted); }
@@ -371,45 +373,6 @@ body.loading #map, body.loading #chart, body.loading #list { opacity: 0.6; }
 /* The earthquake card scrolls when the map is shorter than it is. */
 #map { container-type: size; }
 .popup { max-height: max(64px, calc(100cqh - 64px)); overflow-y: auto; overscroll-behavior: contain; }
-/* What is happening around the searched place: a banner across the top. */
-#activity { flex: none; margin: 10px 14px; padding: 14px 18px; display: grid; grid-template-columns: auto auto minmax(240px, 1fr) auto auto auto; grid-template-areas: "close badge text forecast actions toggle" "note note note note note note"; align-items: center; gap: 4px 24px; background: var(--surface); border: 1px solid var(--grid); border-radius: 14px; box-shadow: 0 2px 12px rgb(0 0 0 / 0.08); }
-#activity[hidden] { display: none; }
-#activity p { margin: 0; }
-.activity-badge { grid-area: badge; width: 88px; height: 88px; display: flex; flex-direction: column; align-items: center; justify-content: center; border-radius: 50%; background: var(--selected); border: 2px solid var(--accent); }
-.activity-badge strong { font-size: 26px; line-height: 1.1; }
-.activity-badge span { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-.activity-text { grid-area: text; min-width: 0; }
-.activity-text h2 { margin: 0 0 4px; font-size: 19px; line-height: 1.25; }
-.activity-tag { display: inline-block; margin-top: 8px; padding: 2px 10px; border-radius: 999px; background: var(--selected); font-size: 12px; font-weight: 600; }
-.forecast { grid-area: forecast; }
-.forecast > strong { display: block; margin-bottom: 6px; font-size: 12px; color: var(--muted); font-weight: 600; }
-.forecast ul { display: flex; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.forecast li { min-width: 78px; padding: 6px 10px; text-align: center; background: var(--plane); border-radius: 10px; }
-.forecast li strong { display: block; font-size: 20px; line-height: 1.2; }
-.forecast li span { font-size: 11px; color: var(--muted); white-space: nowrap; }
-.activity-note { grid-area: note; margin-top: 6px !important; font-size: 11px; color: var(--muted); }
-.activity-actions { grid-area: actions; display: flex; flex-direction: column; align-items: center; gap: 6px; }
-.activity-actions a { color: var(--accent); font-size: 12px; }
-#activity .activity-actions button { padding: 8px 16px; border-radius: 999px; }
-#activity .activity-toggle { grid-area: toggle; align-self: start; width: 34px; height: 34px; padding: 0; border-radius: 50%; font-size: 15px; line-height: 1; }
-/* Narrower windows put the forecast on its own row. */
-@media (max-width: 1180px) {
-  #activity { grid-template-columns: auto auto minmax(0, 1fr) auto auto; grid-template-areas: "close badge text actions toggle" "forecast forecast forecast forecast forecast" "note note note note note"; }
-  .forecast { margin-top: 8px; }
-}
-/* Collapsed: the badge and headline in one slim row. */
-#activity:not(.open) { grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "close badge text toggle"; gap: 0 12px; margin: 8px 14px; padding: 6px 12px; cursor: pointer; }
-#activity:not(.open) :is(.activity-text p, .activity-tag, .forecast, .activity-note, .activity-actions) { display: none; }
-#activity:not(.open) .activity-badge { width: 40px; height: 40px; }
-#activity:not(.open) .activity-badge strong { font-size: 16px; }
-#activity:not(.open) .activity-badge span { display: none; }
-#activity:not(.open) .activity-text h2 { margin: 0; font-size: 15px; }
-#activity:not(.open) .activity-toggle { align-self: center; }
-#activity .activity-close { grid-area: close; align-self: start; width: 28px; height: 28px; margin-right: -10px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); font-size: 14px; line-height: 1; }
-#activity .activity-close:hover { background: var(--plane); color: var(--ink); }
-#activity:not(.open) .activity-close { align-self: center; margin-right: -4px; }
-/* The Underground View needs the height. */
-body:has(#section:not([hidden])) #activity { display: none; }
 .center-pin { background: var(--ink); border: 2px solid var(--surface); border-radius: 2px; transform: rotate(45deg); }
 
 footer { display: flex; justify-content: space-between; gap: 12px; padding: 4px 14px; background: var(--surface); border-top: 1px solid var(--grid); font-size: 12px; }
@@ -433,7 +396,7 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 4px 
 #section-plot canvas.moving { cursor: move; }
 #section-plot canvas.moving.dragging { cursor: grabbing; }
 
-.appbar, #show-details, #filters-hide { display: none; }
+#show-details, #filters-hide, #show-filters, .phone-install { display: none; }
 .sheet-handle { display: none; }
 .credits { position: relative; }
 .credits summary { cursor: pointer; color: var(--muted); }
@@ -464,7 +427,7 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 4px 
   body.show-filters #filters { display: flex; flex-direction: column; align-items: stretch; }
   .actions { margin-left: 0; align-self: stretch; flex-wrap: wrap; }
   /* Open filters take the whole screen, with Search and Hide always in reach at the bottom. */
-  body.show-filters main, body.show-filters #activity { display: none; }
+  body.show-filters main { display: none; }
   body.show-filters #filters { flex: 1; min-height: 0; max-height: none; flex-wrap: nowrap; padding-bottom: 0; gap: 10px; }
   body.show-filters #filters > * { flex: none; }
   body.show-filters .actions { position: sticky; bottom: 0; z-index: 2; margin-top: auto; gap: 8px 12px; padding: 10px 0; background: var(--surface); border-top: 1px solid var(--grid); }
@@ -489,32 +452,8 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 4px 
   .pinned-card.chart-card.at-right { left: auto; }
   .chart-card .close-card { width: 40px; height: 40px; font-size: 24px; }
 
-  /* Sideways swipes on the banner are ours; up and down still scroll. */
-  #activity:not(.open) { touch-action: pan-y; }
-  #activity .activity-close { display: none; }
 
   main { position: relative; }
-  /* On a phone: a slim headline in place, opening into a sheet from the bottom. */
-  #activity:not(.open) { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "badge text toggle"; margin: 6px 8px; padding: 6px 6px 6px 10px; gap: 0 10px; border-radius: 12px; }
-  #activity:not(.open) .activity-text h2 { font-size: 14px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-  #activity .activity-toggle { width: 40px; height: 40px; min-height: 40px; border: 0; background: var(--plane); }
-  #activity.open { position: fixed; z-index: 1500; left: 0; right: 0; bottom: 0; margin: 0 auto; max-width: 560px; max-height: 85dvh; overflow-y: auto; overscroll-behavior: contain; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "badge text toggle" "detail detail detail" "tag tag tag" "forecast forecast forecast" "note note note" "actions actions actions"; grid-template-rows: none; align-content: start; gap: 0 12px; border-radius: 20px 20px 0 0; border-bottom: 0; box-shadow: 0 0 0 100vmax rgb(0 0 0 / 0.35), 0 -6px 24px rgb(0 0 0 / 0.25); }
-  #activity.open .activity-badge { width: 60px; height: 60px; align-self: start; }
-  #activity.open .activity-badge strong { font-size: 22px; }
-  #activity.open .activity-badge span { display: none; }
-  /* The text's parts take their own rows, so the sentence can use the full width. */
-  #activity.open .activity-text { display: contents; }
-  #activity.open h2 { grid-area: text; margin: 0; font-size: 18px; line-height: 1.3; align-self: center; }
-  #activity.open .activity-text p { grid-area: detail; margin-top: 12px; font-size: 15px; }
-  #activity.open .activity-tag { grid-area: tag; justify-self: start; margin-top: 10px; font-size: 13px; }
-  #activity.open .forecast { margin-top: 16px; }
-  #activity.open .forecast > strong { font-size: 13px; }
-  #activity.open .forecast li { flex: 1; min-width: 0; padding: 10px 4px; }
-  #activity.open .forecast li strong { font-size: 24px; }
-  #activity.open .activity-note { margin-top: 10px !important; font-size: 12px; }
-  #activity.open .activity-actions { flex-direction: column; align-items: stretch; gap: 4px; margin-top: 16px; }
-  #activity.open .activity-actions button { min-height: 48px; font-size: 16px; }
-  #activity.open .activity-actions a { align-self: center; padding: 10px; font-size: 14px; }
   aside, aside.collapsed { display: none; width: 100%; }
   /* A small bar shows that a panel over the map can be swiped up to close. */
   .sheet-handle { display: grid; place-items: center; flex: none; height: 28px; background: var(--surface); }
@@ -593,23 +532,6 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 4px 
   .leaflet-container .leaflet-control-attribution { font-size: 9px; }
 }
 
-/* Sideways, the summary sheet is tightened so it fits the short screen. */
-@media (max-height: 500px) and (pointer: coarse) {
-  #activity.open { max-height: 98dvh; padding: 8px 14px; }
-  #activity.open .activity-badge { width: 44px; height: 44px; }
-  #activity.open .activity-badge strong { font-size: 17px; }
-  #activity.open h2 { font-size: 15px; }
-  #activity.open .activity-text p { margin-top: 4px; font-size: 13px; }
-  #activity.open .activity-tag { margin-top: 4px; font-size: 12px; }
-  #activity.open .forecast { margin-top: 6px; }
-  #activity.open .forecast > strong { margin-bottom: 3px; }
-  #activity.open .forecast li { padding: 3px 4px; }
-  #activity.open .forecast li strong { font-size: 17px; }
-  #activity.open .activity-note { margin-top: 4px !important; font-size: 11px; }
-  #activity.open .activity-actions { flex-direction: row; align-items: center; margin-top: 6px; }
-  #activity.open .activity-actions button { flex: 1; min-height: 36px; font-size: 14px; }
-  #activity.open .activity-actions a { padding: 6px 10px; }
-}
 
 /* Sideways, the filter buttons share one row to save height. */
 @media (max-height: 500px) and (pointer: coarse) {
@@ -665,34 +587,15 @@ footer { display: flex; justify-content: space-between; gap: 12px; padding: 4px 
   footer .install { display: none; }
 }
 
-/* ---------- Modern pass: hero, live, motion, empty states ---------- */
+/* ---------- Modern pass: live, motion, empty states ---------- */
 .tab-icon { display: none; }
 .tab-icon, .tab-icon * { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 /* One scale for size: calm for small, warm for widely felt, red for strong. */
-[data-band="2"].mag, .hero-mag[data-band="2"] { --band: var(--now); }
-[data-band="3"].mag, .hero-mag[data-band="3"] { --band: var(--error); }
 .quake .mag[data-band="2"] { color: var(--now); }
 .quake .mag[data-band="3"] { color: var(--error); }
 .quake .mag[data-band="0"] { color: var(--muted); font-weight: 500; }
 
-/* The strongest quake in view. */
-#hero {
-  flex: none; display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 14px; row-gap: 2px; align-items: center;
-  width: calc(100% - 24px); margin: 12px; padding: 12px 14px; text-align: left; min-height: 0;
-  border: 1px solid var(--grid); border-radius: 16px;
-  background: linear-gradient(135deg, var(--plane), var(--surface));
-  transition: border-color 0.15s, transform 0.15s;
-}
-#hero:hover { border-color: var(--axis); transform: translateY(-1px); }
-.hero-mag { grid-row: 1 / span 3; display: grid; place-items: center; width: 64px; height: 64px; border-radius: 18px; background: var(--accent); color: var(--on-accent); font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
-.hero-mag[data-band="2"] { background: var(--now); color: #fff; }
-.hero-mag[data-band="3"] { background: var(--error); color: #fff; }
-:root[data-theme="dark"] .hero-mag[data-band="2"], :root[data-theme="dark"] .hero-mag[data-band="3"] { color: #0b1220; }
-.hero-label { font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-.hero-place { font-size: 15px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
-.hero-meta { font-size: 12px; }
-aside.collapsed #hero { display: none; }
 
 /* Live status. */
 .statusline { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -729,7 +632,6 @@ body.loading .stage::after { opacity: 1; }
 
 @media (prefers-reduced-motion: reduce) {
   .live[data-state="on"], .quake.fresh, .stage::after, .skeleton i, .skeleton b { animation: none; }
-  #hero { transition: none; }
 }
 
 /* Phones: a bottom tab bar, bigger type and touch targets, active filters as tags. */
@@ -749,7 +651,6 @@ body.loading .stage::after { opacity: 1; }
   .quake { padding: 14px; gap: 12px; }
   .quake .mag { width: 40px; font-size: 20px; }
   .quake .muted { font-size: 13px; }
-  #hero { width: calc(100% - 20px); margin: 10px; }
   .quiet-actions button { min-height: 48px; }
 
   /* The view tabs become a bar along the bottom, with the layer controls as a strip on top. */
@@ -780,3 +681,63 @@ body.loading .stage::after { opacity: 1; }
   .segmented-chips .chip { flex: 1 1 auto; }
   .segmented-chips .chip span { justify-content: center; width: 100%; padding: 0 8px; }
 }
+
+/* A single slim line for the list heading: count and time range on the left, sort on the right. */
+aside header { padding: 6px 12px; }
+aside header h1 { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 6px; font-size: 14px; white-space: nowrap; overflow: hidden; }
+#count { flex: none; }
+#summary { overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 400; }
+#summary:not(:empty)::before { content: '· '; }
+aside header #sort { padding: 1px 6px; }
+aside.collapsed header h1 { display: none; }
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+  aside header { padding: 4px 12px; }
+  aside header #sort { min-height: 36px; }
+}
+
+
+/* ---------- Computer layout: top bar for the app, one row for the search, one bar for the view ---------- */
+.appbar { display: flex; align-items: center; gap: 16px; padding: 8px 16px; background: var(--surface); border-bottom: 1px solid var(--grid); }
+.brand { flex: 1; display: flex; align-items: center; gap: 8px; font-size: 16px; letter-spacing: -0.01em; }
+.brand img { border-radius: 5px; }
+#tools { display: flex; align-items: center; gap: 8px 18px; }
+#tools .switch { color: var(--muted); white-space: nowrap; }
+@media (min-width: 761px) {
+  #filters { padding: 10px 16px 12px; gap: 10px 32px; }
+  /* Search is the one main action; the rest stay quiet. */
+  #reset-view { border-color: transparent; background: transparent; color: var(--muted); text-decoration: underline; text-underline-offset: 3px; }
+  #reset-view:hover { color: var(--ink); }
+  .actions button.primary { min-width: 96px; padding: 6px 20px; }
+  #mag-hint { display: none; }
+  #filters:has(#mag-custom:not([hidden])) #mag-hint { display: block; }
+  .viewbar { padding: 8px 16px; }
+}
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse) {
+  #show-filters { display: inline-block; }
+  .phone-install { display: inline-block; }
+  #tools .install { display: none; }
+  .actions #tools { order: 0; flex: 1 1 0; min-width: 0; flex-wrap: wrap; gap: 4px 14px; padding: 0; }
+  #tools .switch, #tools button { min-height: 40px; }
+  #tools .switch { padding: 0 2px; }
+}
+
+/* Computer: Where, How strong and When side by side. The strength and time chips wrap to two rows, and Search sits above Clear all. */
+@media (min-width: 761px) and (not ((max-height: 500px) and (pointer: coarse))) {
+  #filters { align-items: flex-start; justify-content: space-between; gap: 6px 24px; padding: 8px 24px; }
+  /* A break after the third chip puts the rest on a second row. */
+  /* Wide enough for the first three chips only, so the section is not as wide as all five in a line. */
+  #filters > fieldset:not(.place) .chips { flex-wrap: wrap; }
+  #filters > fieldset:nth-of-type(2) .chips { width: 13.6em; }
+  #filters > fieldset:nth-of-type(3) .chips { width: 18.2em; }
+  #filters > fieldset:not(.place) .chips::after { content: ''; order: 2; flex-basis: 100%; height: 0; margin: -6px 0; }
+  #filters > fieldset:not(.place) .chips .chip:nth-child(-n+3) { order: 1; }
+  #filters > fieldset:not(.place) .chips .chip:nth-child(n+4) { order: 3; }
+  #filters > .actions { flex-direction: column; align-items: stretch; align-self: center; gap: 6px; margin-left: 0; }
+  #filters > .actions .primary { order: 0; }
+  #filters > .actions #reset-view { order: 1; }
+}
+
+.opacity { display: inline-flex; align-items: center; }
+.opacity input[type="range"] { width: 84px; accent-color: var(--accent); }
+.opacity input:disabled { opacity: 0.4; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }

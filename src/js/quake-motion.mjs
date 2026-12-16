@@ -469,3 +469,17 @@ export function directionWords(vector) {
 
 /** The compass point (such as "north-east") of an azimuth in degrees. */
 export const compassWord = (azimuth) => EIGHT[Math.round(norm360(azimuth) / 45) % 8];
+
+/**
+ * Km from a point to the fault itself: across the surface of the stretch it is beside, and, past either end of the
+ * trace, along it too, so a quake off the end of a fault is not counted as on it.
+ */
+export function distanceToFault(surface, point) {
+  const j = stripAt(surface, point);
+  const strip = surface.strips[j];
+  const across = Math.abs(signedDistance(strip.plane, point));
+  const along = (point[0] - strip.from[0]) * strip.u[0] + (point[1] - strip.from[1]) * strip.u[1];
+  const length = Math.hypot(strip.to[0] - strip.from[0], strip.to[1] - strip.from[1]);
+  const past = j === 0 && along < 0 ? -along : j === surface.strips.length - 1 && along > length ? along - length : 0;
+  return Math.hypot(across, past);
+}

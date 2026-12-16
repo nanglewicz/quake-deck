@@ -5,7 +5,6 @@ import {
 import { el, magText, shortTime, fullTime, anySignal, dataUrl } from './format.mjs';
 import { isDark, setTheme, onThemeChange } from './theme.mjs';
 import { createMap } from './map.mjs';
-import { createActivityCard } from './activity-card.mjs';
 import { quakeCard } from './quake-card.mjs';
 import { createChart } from './chart.mjs';
 import { createPlayer } from './playback.mjs';
@@ -61,24 +60,9 @@ var section = createSection({
     note: $('section-note'), pickButton: $('depth-view'), faultsToggle: $('faults'), hint: $('pick-hint'),
     views: $('section-views'),
     trueScale: $('section-true'), closeButton: $('section-close'), exaggeration: $('section-tall'),
-    surfaceToggle: $('section-surface'), slabToggle: $('section-slab'), slabLabel: $('section-slab-label'), detailsToggle: $('section-details'),
+    surfaceToggle: $('section-surface'), satelliteToggle: $('section-satellite'), satelliteOpacity: $('section-satellite-opacity'), slabToggle: $('section-slab'), slabLabel: $('section-slab-label'), detailsToggle: $('section-details'),
   },
 });
-
-const activity = createActivityCard({
-  card: $('activity'),
-  onShow: showQuake,
-  onDismiss: () => setStatus('Banner removed. Search again to bring it back.'),
-  onResize: () => map.resize(),
-});
-
-/** Shows one quake on the map, even if the filters would leave it out. */
-function showQuake(quake) {
-  state.shared = state.quakes.find((q) => q.id === quake.id) ?? quake;
-  if (state.view !== 'map') setView('map');
-  else render();
-  select(quake.id, 'list');
-}
 
 /** Where to search: 'everywhere', 'place' (a postal code or my location) or 'fault'. */
 let placeMode = 'everywhere';
@@ -347,7 +331,7 @@ async function search({ background = false } = {}) {
   const controller = (request = new AbortController());
   const signal = anySignal(controller.signal, 60e3);
   document.body.classList.add('loading');
-  $('refresh').disabled = $('refresh-top').disabled = true;
+  $('refresh-top').disabled = true;
   showCurrentFinish();
   setStatus('Loading earthquakes…');
   try {
@@ -382,7 +366,6 @@ async function search({ background = false } = {}) {
     showFilterCount(filters);
     if (!quakes.some((q) => q.id === state.selected)) state.selected = null;
     map.setArea(area);
-    activity.show(area, filters.postal.unit, !background);
     // The plate depth data adds a line to earthquake cards once it has arrived.
     loadSlabs().catch(() => {});
     render();
@@ -410,7 +393,7 @@ async function search({ background = false } = {}) {
   } finally {
     if (controller === request) {
       document.body.classList.remove('loading');
-      $('refresh').disabled = $('refresh-top').disabled = false;
+      $('refresh-top').disabled = false;
     }
   }
 }
@@ -458,19 +441,6 @@ function describeWindow() {
 
 /** 0 tiny, 1 small, 2 felt widely, 3 strong: one scale, so size reads the same everywhere. */
 const magBand = (m) => (m === null || m < 2.5 ? 0 : m < 4.5 ? 1 : m < 6 ? 2 : 3);
-
-/** A big card for the strongest earthquake in view, so the headline is visible before any setting. */
-function renderHero(quakes) {
-  const top = quakes.reduce((best, q) => (q.mag !== null && (!best || q.mag > best.mag) ? q : best), null);
-  const hero = $('hero');
-  hero.hidden = !top;
-  if (!top) return;
-  const details = [agoText(top.time), top.depth === null ? null : `${top.depth.toFixed(0)} km deep`];
-  const badge = el('span', 'hero-mag', magText(top.mag));
-  badge.dataset.band = String(magBand(top.mag));
-  hero.replaceChildren(badge, el('span', 'hero-label', 'Strongest in view'), el('span', 'hero-place', top.place), el('span', 'hero-meta muted', details.filter(Boolean).join(' · ')));
-  hero.onclick = () => showQuake(top);
-}
 
 const TIME_NAMES = { '': 'Today', today: 'Today', '24h': '24 hours', '7d': '7 days', '30d': '30 days', custom: 'Custom dates' };
 /** The active filters as small tags, for a phone where the filter panel is closed. */
@@ -552,12 +522,10 @@ function renderList(quakes) {
 function render() {
   if (!state.windows) return;
   const quakes = visibleQuakes();
-  const largest = quakes.reduce((m, q) => (q.mag !== null && (m === null || q.mag > m) ? q.mag : m), null);
   $('count').textContent = `${quakes.length.toLocaleString()} earthquake${quakes.length === 1 ? '' : 's'}`;
-  $('summary').textContent = `${describeWindow()}${largest === null ? '' : ` · largest M ${largest.toFixed(1)}`}`;
+  $('summary').textContent = describeWindow();
   state.latest = quakes.reduce((best, q) => (!best || q.time > best.time ? q : best), null);
   state.latestId = state.latest?.id ?? null;
-  renderHero(quakes);
   renderList(quakes);
   markLatest();
   if (state.view === 'map') {
@@ -782,13 +750,13 @@ $('filters').addEventListener('change', (e) => {
   $('fault-unit').value = $('unit').value;
   syncHome();
   if (id === 'unit' || id === 'fault-unit') section.refreshWording();
-  if (id === 'auto') setLive();
   // Picking a time range or fault applies right away. Typed values apply on Search or Enter.
   if (id === 'preset' || id === 'major') search();
 });
 $('pills').addEventListener('click', () => $('show-filters').click());
 $('pills').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('show-filters').click(); } });
-for (const id of ['refresh', 'refresh-top']) $(id).addEventListener('click', () => search({ background: true }));
+$('refresh-top').addEventListener('click', () => search({ background: true }));
+$('auto').addEventListener('change', () => setLive());
 $('postal').addEventListener('input', syncHome);
 $('radius').addEventListener('input', syncHome);
 $('home-set').addEventListener('click', saveHome);
@@ -1042,6 +1010,14 @@ const link = onWebsite
 if (home && !link?.place) applyHome();
 else syncHome();
 if (link) applyLink(link);
+// The app-level tools sit in the top bar on a computer, and in the filter sheet on a phone.
+const phone = window.matchMedia('(max-width: 760px), (max-height: 500px) and (pointer: coarse)');
+function placeTools() {
+  if (phone.matches) document.querySelector('.actions').insertBefore($('tools'), document.querySelector('.sheet-handle'));
+  else document.querySelector('.appbar').insertBefore($('tools'), $('refresh-top'));
+}
+placeTools();
+phone.addEventListener('change', placeTools);
 $('share-view').hidden = !onWebsite;
 $('share-view').addEventListener('click', shareView);
 setupInstall({ buttons: document.querySelectorAll('.install'), say: (text) => setStatus(text) });

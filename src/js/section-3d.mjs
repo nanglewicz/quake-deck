@@ -55,7 +55,7 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
   let view = { width: 0, height: 0, scale: 1 };
   let gliding = null;
   let finishedAt = 0; // when the replay reached its end, for the arrows to fade out from
-  let slipShown = 0; // the slip drawn now, which eases toward the slip of the quakes so far
+  let slipShown = new Map(); // the slip drawn now on each fault, which eases toward the slip of the quakes so far
   let slipAt = 0; // when it was last eased
   const appeared = new Map(); // quake -> when (ms) it popped up in the replay, for the shake, ripples and arrow surge
   let lastReplayTime = 0;
@@ -141,42 +141,57 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
     const progress = replay && replay.end > replay.start ? Math.max(0, Math.min(1, (replay.now - replay.start) / (replay.end - replay.start))) : 0;
     /** Km each quake adds to the slip drawn: enlarged a lot, and never too small to see. */
     const drawnSlip = (mag) => Math.max(enlargedSlip(mag, SLIP_K_KM * 2.5), half * 0.02);
-    const splitPlane = slip?.plane ?? null;
     const cutSurface = slip?.surface ?? null; // follows the drawn trace; the straight plane is the fallback
     // When the replay reaches its end the block comes back together and the arrows fade away.
     const finished = Boolean(replay) && replay.end > replay.start && replay.now >= replay.end;
     if (!finished) finishedAt = 0;
     else if (!finishedAt) finishedAt = nowMs;
     const arrowFade = finished ? Math.max(0, 1 - (nowMs - finishedAt) / 700) : 1;
-    let slipTotal = 0;
-    let offsets = null;
-    if (!replay) [slipShown, slipAt] = [0, 0];
-    if (replay && !model.zone && model.showFault && splitPlane) {
+    // Every fault that has a quake matched to it slips on its own: its own cut through the block, its own direction, its own
+    // total. Each quake moves only the fault it most likely belongs to, along its own focal mechanism where it has one.
+    const cuts = []; // { surface, offsets } for each fault slipping now
+    if (!replay) [slipShown, slipAt] = [new Map(), 0];
+    if (replay && !model.zone) {
+      const faults = new Map(); // fault id -> { total, sum, jolt }
       for (const item of quakes) {
-        if (item.onFault && item.quake.time <= replay.now && item.quake.depth <= depth) slipTotal += drawnSlip(item.quake.mag);
+        const fault = model.cuts?.[item.slipCut];
+        if (!fault || item.quake.depth > depth) continue;
+        const entry = faults.get(item.slipCut) ?? { total: 0, sum: [0, 0, 0], fault, first: item.slipDir.hanging };
+        faults.set(item.slipCut, entry);
+        if (item.quake.time <= replay.now) {
+          const amount = drawnSlip(item.quake.mag);
+          entry.total += amount;
+          item.slipDir.hanging.forEach((v, i) => { entry.sum[i] += v * amount; });
+        }
       }
-      slipTotal = finished ? 0 : Math.min(slipTotal, half * 0.5);
       // Each quake makes the pieces lurch and settle; with reduced motion they jump.
       const stamp = performance.now();
       const dt = slipAt ? Math.min(0.25, (stamp - slipAt) / 1000) : 1;
       slipAt = stamp;
-      slipShown = !model.rotate || (slipTotal < slipShown && !finished) ? slipTotal : slipShown + (slipTotal - slipShown) * (1 - Math.exp(-dt / 0.2));
-      if (Math.abs(slipTotal - slipShown) > 1e-3 || arrowFade > 0 && finished) busy = true;
-      slipTotal = slipShown;
-      // Each quake on the fault also jolts the two pieces along the slip, back and forth, settling within a second, so every
-      // quake is seen as a movement of the ground, not just a change in where it ends up.
-      let jolt = 0;
-      if (model.rotate && !finished) {
-        for (const item of quakes) {
-          if (item.quake.depth > depth) continue;
-          const age = ageOf(item.quake);
-          if (age >= 1.2) continue;
-          busy = true;
-          jolt += half * 0.06 * shakeStrength(item.quake.mag) * Math.sin((2 * Math.PI * age) / 0.5) * Math.exp(-age / 0.3);
+      for (const [id, entry] of faults) {
+        const way = entry.total > 0 ? entry.sum.map((v) => v / entry.total) : null;
+        const target = finished ? 0 : Math.min(entry.total, half * 0.5);
+        const shown = slipShown.get(id) ?? 0;
+        const next = !model.rotate || (target < shown && !finished) ? target : shown + (target - shown) * (1 - Math.exp(-dt / 0.2));
+        slipShown.set(id, next);
+        if (Math.abs(target - next) > 1e-3 || arrowFade > 0 && finished) busy = true;
+        // Each quake on the fault also jolts the two pieces along the slip, back and forth, settling within a second, so every
+        // quake is seen as a movement of the ground, not just a change in where it ends up.
+        let jolt = 0;
+        if (model.rotate && !finished) {
+          for (const item of quakes) {
+            if (item.slipCut !== id || item.quake.depth > depth) continue;
+            const age = ageOf(item.quake);
+            if (age >= 1.2) continue;
+            busy = true;
+            jolt += half * 0.06 * shakeStrength(item.quake.mag) * Math.sin((2 * Math.PI * age) / 0.5) * Math.exp(-age / 0.3);
+          }
         }
+        const direction = way ?? entry.first;
+        if (next + jolt !== 0) cuts.push({ surface: entry.fault.surface, offsets: pieceOffsets({ hanging: direction, footwall: direction.map((v) => -v) }, next + jolt) });
       }
-      if (slipTotal + jolt !== 0) offsets = pieceOffsets(slip.vector, slipTotal + jolt);
     }
+    const offsets = cuts.length ? cuts : null;
     const zoneKm = model.zone && replay ? ((half * 0.15) / model.zone.total) * progress : 0;
     const acrossOf = (e, n) => e * acrossU[0] + n * acrossU[1];
     const plus = (p, v) => [p[0] + v[0], p[1] + v[1], p[2] + v[2]];
@@ -189,10 +204,13 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
         return km ? [alongU[0] * km, alongU[1] * km, 0] : null;
       }
       if (!offsets) return null;
-      return (cutSurface ? surfaceDistance(cutSurface, p) : signedDistance(splitPlane, p)) >= 0 ? offsets.hanging : offsets.footwall;
+      let move = null;
+      for (const cut of offsets) {
+        const side = surfaceDistance(cut.surface, p) >= 0 ? cut.offsets.hanging : cut.offsets.footwall;
+        move = move ? plus(move, side) : side;
+      }
+      return move;
     };
-    /** The straight plane as a one-stretch surface, for a fault whose trace is not known. */
-    const singleStrip = (plane) => ({ strips: [{ plane }], bends: [], lengths: [0, 1], length: 1 });
     const project = (p) => {
       const move = moveOf(p);
       return projectFixed(move ? plus(p, move) : p);
@@ -200,16 +218,29 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
     /** A polygon as screen pieces: cut at the fault plane while the block is split, each piece carried with its side. */
     const screenPieces = (points) => {
       if (!offsets) return [points.map(project)];
-      const cut = clipSurface(points, cutSurface ?? singleStrip(splitPlane));
-      return [[cut.hanging, offsets.hanging], [cut.footwall, offsets.footwall]].flatMap(([list, move]) => list.map((piece) => piece.map((p) => projectFixed(plus(p, move)))));
+      // Cut at each slipping fault in turn; every piece carries the moves of all the sides it is on.
+      let pieces = [{ points, move: [0, 0, 0] }];
+      for (const cut of offsets) {
+        pieces = pieces.flatMap((piece) => {
+          const parts = clipSurface(piece.points, cut.surface);
+          return [
+            ...parts.hanging.map((p) => ({ points: p, move: plus(piece.move, cut.offsets.hanging) })),
+            ...parts.footwall.map((p) => ({ points: p, move: plus(piece.move, cut.offsets.footwall) })),
+          ];
+        });
+      }
+      return pieces.map(({ points: list, move }) => list.map((p) => projectFixed(plus(p, move))));
     };
     /** A line as screen pieces, cut where it crosses the fault plane. */
     const screenLines = (a, b) => {
       if (!offsets) return [[project(a), project(b)]];
-      return clipLine(a, b, cutSurface ?? singleStrip(splitPlane)).map(({ from, to, side }) => {
-        const move = side >= 0 ? offsets.hanging : offsets.footwall;
-        return [projectFixed(plus(from, move)), projectFixed(plus(to, move))];
-      });
+      let segments = [{ from: a, to: b, move: [0, 0, 0] }];
+      for (const cut of offsets) {
+        segments = segments.flatMap((seg) => clipLine(seg.from, seg.to, cut.surface).map((part) => ({
+          from: part.from, to: part.to, move: plus(seg.move, part.side >= 0 ? cut.offsets.hanging : cut.offsets.footwall),
+        })));
+      }
+      return segments.map(({ from, to, move }) => [projectFixed(plus(from, move)), projectFixed(plus(to, move))]);
     };
         const anchor = (point) => anchors.push({ ...project(point), point: [point[0], point[1], point[2] * exaggeration] });
 
@@ -323,6 +354,42 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
       }
     };
 
+    /**
+     * A ground square painted from the satellite picture. The picture is a pattern stretched to the square's corners on
+     * screen (no clipping, which is slow), and the square is grown a little so no seams show between neighbours.
+     */
+    let patterns = null; // one pattern per picture, made once for each drawing
+    const opacity = Math.max(0.2, Math.min(1, model.satelliteOpacity ?? 1));
+    const photo = (quad, uvs, imagery) => {
+      if (patterns?.imagery !== imagery) patterns = { imagery, fill: ctx.createPattern(imagery.canvas, 'repeat') };
+      for (const screen of screenPieces(quad)) {
+        const corners2 = quad.map(project);
+        add(screen.reduce((sum, p) => sum + p.near, 0) / screen.length, () => {
+          const [[u0, v0], [u1, v1], , [u3, v3]] = uvs;
+          const [p0, p1, , p3] = corners2;
+          // Where the picture's x and y directions go on screen, from three corners of the square.
+          const ax = u1 - u0; const ay = v1 - v0; const bx = u3 - u0; const by = v3 - v0;
+          const det = ax * by - ay * bx;
+          if (Math.abs(det) < 1e-9) return;
+          const [dx1, dy1, dx3, dy3] = [p1.x - p0.x, p1.y - p0.y, p3.x - p0.x, p3.y - p0.y];
+          const a = (dx1 * by - dx3 * ay) / det;
+          const b = (dy1 * by - dy3 * ay) / det;
+          const c = (dx3 * ax - dx1 * bx) / det;
+          const d = (dy3 * ax - dy1 * bx) / det;
+          const cx = screen.reduce((sum, p) => sum + p.x, 0) / screen.length;
+          const cy = screen.reduce((sum, p) => sum + p.y, 0) / screen.length;
+          patterns.fill.setTransform(new DOMMatrix([a, b, c, d, p0.x - a * u0 - c * v0, p0.y - b * u0 - d * v0]));
+          ctx.fillStyle = patterns.fill;
+          // Slightly grown, so neighbours overlap and no seams show; less grown when see-through, as overlaps would show.
+          const grow = opacity < 0.95 ? 1.02 : 1.07;
+          path(screen.map((p) => ({ x: cx + (p.x - cx) * grow, y: cy + (p.y - cy) * grow })), true);
+          ctx.globalAlpha = opacity;
+          ctx.fill();
+          ctx.globalAlpha = 1;
+        });
+      }
+    };
+
     // Ground surface, shaded by plate, with water at sea level where the ground is below it.
     const heightAt = (e, n) => {
       if (!terrain) return 0;
@@ -333,6 +400,7 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
       const { size, values, plates } = terrain;
       const step = (2 * half) / (size - 1);
       const shades = [cssVar('--land'), cssVar('--land-2')];
+      const imagery = terrain.imagery;
       for (let row = 0; row < size - 1; row++) {
         for (let col = 0; col < size - 1; col++) {
           const quad = [[col, row], [col + 1, row], [col + 1, row + 1], [col, row + 1]].map(([c, r]) => [
@@ -344,10 +412,16 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
           const shade = model.zone
             ? shades[model.zone.positions.filter((p) => p < acrossOf((quad[0][0] + quad[2][0]) / 2, (quad[0][1] + quad[2][1]) / 2)).length % 2]
             : shades[plates[row * size + col] ? 1 : 0];
-          face(quad, shade, 0.5, false);
+          if (imagery) {
+            // The picture shows land and water itself. Plates are still named and outlined on top. Seen through, it lies on the usual ground colour.
+            if (opacity < 0.95) face(quad, shade, 0.5, false);
+            photo(quad, [[col, row], [col + 1, row], [col + 1, row + 1], [col, row + 1]].map(([c, r]) => imagery.pixel(terrain.points[r * size + c].lat, terrain.points[r * size + c].lon)), imagery);
+          } else {
+            face(quad, shade, 0.5, false);
+          }
           anchor(quad[0]);
-          if (Math.abs(slope) > 0.02) face(quad, slope > 0 ? '#000' : '#fff', Math.min(0.22, Math.abs(slope) * exaggeration * 0.12), false);
-          if (height_ < 0) face(quad.map(([e, n]) => [e, n, 0]), cssVar('--water'), 0.35, false);
+          if (Math.abs(slope) > 0.02) face(quad, slope > 0 ? '#000' : '#fff', Math.min(0.22, Math.abs(slope) * exaggeration * (imagery ? 0.1 : 0.12)), false);
+          if (height_ < 0 && !imagery) face(quad.map(([e, n]) => [e, n, 0]), cssVar('--water'), 0.35, false);
         }
       }
     }
@@ -735,7 +809,7 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
       const p = project([e, n, heightAt(e, n)]);
       label(pointed.name, Math.max(70, Math.min(p.x, width - 70)), p.y + 14, { bold: true });
     }
-    const status = terrain === undefined ? ' · loading terrain…' : terrain === null ? ' · terrain unavailable' : '';
+    const status = terrain === undefined ? ' · loading terrain…' : terrain === null ? ' · terrain unavailable' : terrain.imagery ? ' · Imagery © Esri, Maxar, Earthstar Geographics' : '';
     const help = window.matchMedia('(pointer: coarse)').matches
       ? (tool === 'rotate' ? 'Drag: rotate · Two fingers: move, zoom' : 'Drag: move · Pinch: zoom')
       : tool === 'rotate'
