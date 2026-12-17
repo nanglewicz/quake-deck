@@ -1541,6 +1541,12 @@ export function createSection({ map, elements, setStatus, unit, card }) {
     }
   }
   closeButton.addEventListener('click', close);
+  // On a phone the controls fold away, so the picture can have nearly the whole screen.
+  const controlsToggle = panel.querySelector('#section-controls');
+  controlsToggle.addEventListener('click', () => {
+    const folded = panel.classList.toggle('controls-collapsed');
+    controlsToggle.setAttribute('aria-expanded', String(!folded));
+  });
   // The map above the Underground View is out of the way, to give the view the whole height; this brings it back.
   const mapToggle = panel.querySelector('#section-map');
   mapToggle.addEventListener('click', () => {

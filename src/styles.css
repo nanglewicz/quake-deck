@@ -762,3 +762,27 @@ aside.collapsed header h1 { display: none; }
   .viewer:has(> #section:not([hidden])):not(.map-shown) > #section > #section-resize { display: none; }
   .viewer:has(> #section:not([hidden])):not(.map-shown) > #section { flex: 1 1 0; min-height: 0; }
 }
+
+/* Close is a plain word on a computer, a cross in the corner on a phone; the Controls button only exists on a phone. */
+#section-controls, #section-close .cross { display: none; }
+@media (max-width: 760px) {
+  #section-map { display: none; }
+  #section header { flex-wrap: nowrap; align-items: center; gap: 6px; padding: 4px 6px 4px 10px; }
+  #section .heading { flex: 1 1 0; min-width: 0; }
+  #section#section header > * { order: 0; }
+  #section#section header > #section-controls { display: inline-block; order: 1; }
+  #section-controls[aria-expanded="true"] { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  #section#section header > #section-close { order: 2; min-width: 40px; padding: 0; font-size: 26px; line-height: 1; border-color: transparent; background: transparent; }
+  #section-close .word { display: none; }
+  #section-close .cross { display: inline; }
+  /* Folded away, only the title, 2D and 3D, Controls and the cross are left. */
+  #section.controls-collapsed header > :not(.heading, #section-views, #section-controls, #section-close),
+  #section.controls-collapsed .nav3d { display: none !important; }
+  /* Opened, the rest wrap onto rows of their own below. */
+  #section:not(.controls-collapsed) header { flex-wrap: wrap; }
+  #section#section:not(.controls-collapsed) header > :not(.heading, #section-views, #section-controls, #section-close) { order: 3; }
+}
+@media (max-width: 760px) and (min-height: 501px) {
+  /* Looking underground, the app bar makes way too; Close brings it back. */
+  body:has(#section:not([hidden])) .appbar { display: none; }
+}

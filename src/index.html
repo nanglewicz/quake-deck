@@ -191,7 +191,7 @@
         <div id="chart" hidden></div>
         <div id="pick-hint" role="status" hidden></div>
       </div>
-      <section id="section" aria-label="Underground View" hidden>
+      <section id="section" class="controls-collapsed" aria-label="Underground View" hidden>
         <div id="section-resize" role="separator" aria-orientation="horizontal" tabindex="0" aria-label="Resize the Underground View" title="Drag to resize. Double-click to reset."></div>
         <header>
           <div class="heading">
@@ -223,7 +223,8 @@
           <button type="button" id="show-details" aria-pressed="false">About</button>
           <button type="button" id="cards-toggle" aria-expanded="true" aria-controls="section-cards" title="Hide the list of faults to give the picture the room">Hide faults</button>
           <button type="button" id="section-map" aria-pressed="false" title="Show the map above, to move the ends of the stretch or pick another fault">Show map</button>
-          <button type="button" id="section-close">Close</button>
+          <button type="button" id="section-controls" aria-expanded="false" aria-controls="section" title="Show or hide the controls">Controls</button>
+          <button type="button" id="section-close" aria-label="Close" title="Close"><span class="word">Close</span><span class="cross" aria-hidden="true">×</span></button>
         </header>
         <div class="body">
           <div id="section-plot"></div>
