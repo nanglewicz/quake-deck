@@ -93,7 +93,7 @@ async function fetchNoaa(wanted, signal) {
   return values;
 }
 
-export function createSection({ map, elements, setStatus, unit, card }) {
+export function createSection({ map, elements, setStatus, unit, card, selectedQuake = () => null }) {
   const { panel, plot, cards, title, note, pickButton, faultsToggle, hint, views, trueScale, closeButton, exaggeration, surfaceToggle, satelliteToggle, satelliteOpacity, slabToggle, slabLabel, detailsToggle } = elements;
   const leaflet = map.leaflet;
   const flatHost = el('div', 'stack');
@@ -152,7 +152,7 @@ export function createSection({ map, elements, setStatus, unit, card }) {
   const hidden = new Set(); // faults switched off in the Underground view
 
   let quakes = [];
-  let mode = 'across';
+  let mode = '3d';
   let data = null; // { features, plates }
   let selected = null; // the fault and the stretch of it, in km along the trace
   let view = null; // geometry for what is loaded
@@ -893,7 +893,7 @@ export function createSection({ map, elements, setStatus, unit, card }) {
     const block3d = mode === '3d';
     const plates = block3d ? null : plateModel();
     const focusQuake = selected.quake;
-    const centred = focusQuake ? `Centred on the newest earthquake in view, magnitude ${+focusQuake.mag.toFixed(1)}${focusQuake.place ? `, ${focusQuake.place}` : ""}. ` : "";
+    const centred = focusQuake ? `Centred on ${selected.chosenQuake ? "the earthquake you selected" : "the newest earthquake in view"}, magnitude ${+focusQuake.mag.toFixed(1)}${focusQuake.place ? `, ${focusQuake.place}` : ""}. ` : "";
     if (simple()) {
       title.textContent = feature.properties.name || 'Unnamed fault';
       note.textContent = centred + [summaryText(seen.shown, shape.drawable ? seen.onPlane : null), view.plate && slabToggle.checked ? `The slate-blue slab is the ${view.plate.name ?? 'plate'} sinking beneath here.` : '', block3d ? `Showing about ${distanceText(view.box * 2, unit())} across.` : ''].filter(Boolean).join(' ');
@@ -1463,12 +1463,12 @@ export function createSection({ map, elements, setStatus, unit, card }) {
   }
 
   /** Opens the Underground View on a fault, at the part of it that was clicked. */
-  function choose(hit, { boundary = false, quake = null } = {}) {
+  function choose(hit, { boundary = false, quake = null, chosenQuake = false } = {}) {
     leaflet.closePopup();
     const portion = faultPortion(hit, FIRST_STRETCH_KM);
     selected = { feature: hit.feature, start: portion.start, end: portion.end };
     // Opened on an earthquake: the picture is centred on it, and the fault is the one nearest to it.
-    if (quake) Object.assign(selected, { focus: { lat: quake.lat, lon: quake.lon }, quake });
+    if (quake) Object.assign(selected, { focus: { lat: quake.lat, lon: quake.lon }, quake, chosenQuake });
     focused = null;
     forced.on.clear();
     forced.off.clear();
@@ -1563,6 +1563,34 @@ export function createSection({ map, elements, setStatus, unit, card }) {
     return { feature: best.feature, segment, distance: 0, point: { lat, lon } };
   }
 
+  /**
+   * The fault an earthquake most likely belongs to, as a pick, or the nearest fault when none stands out. This is the
+   * same weighing the 3D picture makes: how close each fault plane is against how well the place is known, and the
+   * USGS focal mechanism when there is one.
+   */
+  async function attributedFault(quake) {
+    const spot = { lat: quake.lat, lon: quake.lon };
+    const nearest = nearestFault(spot, data.features, FOCUS_REACH_KM);
+    if (!nearest) return null;
+    try {
+      if (quake.source !== 'EMSC' && !details.has(quake.id)) {
+        asked.add(quake.id);
+        details.set(quake.id, await fetchDetail(quake.id, AbortSignal.timeout(4e3)));
+      }
+      const origin = makeSection(spot, { lat: spot.lat, lon: spot.lon + 1 });
+      const found = faultsInBlock(null, origin, FOCUS_REACH_KM);
+      // The keys follow otherCandidates, which numbers each fault as it first appears.
+      const byKey = new Map();
+      for (const { feature } of found) if (![...byKey.values()].includes(feature)) byKey.set(`f${byKey.size}`, feature);
+      const point = [0, 0, -quake.depth];
+      const ranked = rankFaults(otherCandidates(found).map((c) => ({ ...c, ref: c, distanceKm: distanceToFault(c.surface, point) })), details.get(quake.id) ?? null);
+      const feature = ranked.label === 'unattributed' ? null : byKey.get(ranked.top?.key);
+      return feature ? nearestFault(spot, [feature], 5000) ?? nearest : nearest;
+    } catch {
+      return nearest;
+    }
+  }
+
   /** Opens the Underground View at once: on the newest earthquake in view, else on the fault that dominates the view. */
   async function openHere() {
     try {
@@ -1571,11 +1599,13 @@ export function createSection({ map, elements, setStatus, unit, card }) {
     } catch (err) {
       return setStatus(err.message, true);
     }
-    const quake = latestInView();
-    const near = quake ? nearestFault({ lat: quake.lat, lon: quake.lon }, data.features, FOCUS_REACH_KM) : null;
+    // An earthquake picked in the list or on the map comes first; otherwise the newest one in view.
+    const picked = selectedQuake();
+    const quake = picked && picked.depth !== null ? picked : latestInView();
+    const near = quake ? await attributedFault(quake) : null;
     const hit = near ?? dominantInView(data.features);
     if (!hit) return setStatus('No mapped fault in view. Move or zoom the map to a fault.', true);
-    choose(hit, { quake: near ? quake : null });
+    choose(hit, { quake: near ? quake : null, chosenQuake: Boolean(near && quake === picked) });
   }
 
   /** Centres the Underground View on another fault, at the part of it nearest to what is shown now. */

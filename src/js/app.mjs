@@ -55,6 +55,8 @@ var section = createSection({
     from: state.area && (state.area.features ? `the ${state.area.label}` : state.area.label),
   }),
   setStatus: (text, isError) => setStatus(text, isError),
+  // The earthquake picked in the list or on the map, if any.
+  selectedQuake: () => state.quakes.find((q) => q.id === state.selected) ?? null,
   elements: {
     panel: $('section'), plot: $('section-plot'), cards: $('section-cards'), title: $('section-title'),
     note: $('section-note'), pickButton: $('depth-view'), faultsToggle: $('faults'), hint: $('pick-hint'),
