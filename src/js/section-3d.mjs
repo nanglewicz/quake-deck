@@ -15,6 +15,7 @@ import { projector, recenter, pivotOn, zoomAt, pan, orbit, between } from './cam
 
 const FONT = '12px "Inter Variable", system-ui, -apple-system, "Segoe UI", sans-serif';
 const PHONE_ZOOM = 2.5;
+const SLIP_CAP = 0.05; // the most the two sides move apart in all, as a share of the block half-width
 const HOME = { yaw: 335, pitch: 28, zoom: 1, x: 0, y: 0, pivot: null };
 const GLIDE_MS = 280;
 const KEY_STEP = 48; // pixels moved per arrow press
@@ -140,7 +141,8 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
     const acrossU = [Math.cos(rad), -Math.sin(rad)];
     const progress = replay && replay.end > replay.start ? Math.max(0, Math.min(1, (replay.now - replay.start) / (replay.end - replay.start))) : 0;
     /** Km each quake adds to the slip drawn: enlarged a lot, and never too small to see. */
-    const drawnSlip = (mag) => Math.max(enlargedSlip(mag, SLIP_K_KM * 2.5), half * 0.02);
+    // Small on purpose: the pieces must stay one block that shears a little, not drift apart.
+    const drawnSlip = (mag) => Math.max(enlargedSlip(mag, SLIP_K_KM * 0.5), half * 0.006);
     const cutSurface = slip?.surface ?? null; // follows the drawn trace; the straight plane is the fallback
     // When the replay reaches its end the block comes back together and the arrows fade away.
     const finished = Boolean(replay) && replay.end > replay.start && replay.now >= replay.end;
@@ -170,7 +172,9 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
       slipAt = stamp;
       for (const [id, entry] of faults) {
         const way = entry.total > 0 ? entry.sum.map((v) => v / entry.total) : null;
-        const target = finished ? 0 : Math.min(entry.total, half * 0.5);
+        // The slip saturates smoothly toward a small share of the block, shared out when several faults slip at once.
+        const cap = (half * SLIP_CAP) / Math.sqrt(Math.max(1, faults.size));
+        const target = finished ? 0 : cap * Math.tanh(entry.total / cap);
         const shown = slipShown.get(id) ?? 0;
         const next = !model.rotate || (target < shown && !finished) ? target : shown + (target - shown) * (1 - Math.exp(-dt / 0.2));
         slipShown.set(id, next);
@@ -184,7 +188,7 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
             const age = ageOf(item.quake);
             if (age >= 1.2) continue;
             busy = true;
-            jolt += half * 0.06 * shakeStrength(item.quake.mag) * Math.sin((2 * Math.PI * age) / 0.5) * Math.exp(-age / 0.3);
+            jolt += half * 0.012 * shakeStrength(item.quake.mag) * Math.sin((2 * Math.PI * age) / 0.5) * Math.exp(-age / 0.3);
           }
         }
         const direction = way ?? entry.first;
@@ -697,6 +701,17 @@ export function createBlockCanvas(container, { onView, onPick, nearKm, onFault =
         ctx.stroke();
         ctx.globalAlpha = 1;
       }
+    }
+    // The earthquake the view was opened on keeps a steady ring, so it is easy to find among the others.
+    const chosen = model.focusId && quakes.find((item) => item.quake.id === model.focusId && item.quake.depth <= depth);
+    if (chosen && !(replay && chosen.quake.time > replay.now)) {
+      const at = projectFixed([chosen.east, chosen.north, -chosen.quake.depth]);
+      const r = quakeRadius(chosen.quake.mag) * (model.simple ? 1.4 : 1) + 5;
+      ctx.beginPath();
+      ctx.arc(at.x, at.y, r, 0, Math.PI * 2);
+      ctx.strokeStyle = cssVar('--accent');
+      ctx.lineWidth = 2;
+      ctx.stroke();
     }
     // The marker for the chosen fault stays visible at every zoom step.
     if (model.showFault && selectedTrace.length && model.level > 0) {

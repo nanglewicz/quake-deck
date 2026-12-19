@@ -786,3 +786,6 @@ aside.collapsed header h1 { display: none; }
   /* Looking underground, the app bar makes way too; Close brings it back. */
   body:has(#section:not([hidden])) .appbar { display: none; }
 }
+
+/* A button in a fault card that centres the Underground View on that fault. */
+.fault-centre { margin: 4px 0 6px; padding: 3px 10px; font-size: 12px; }

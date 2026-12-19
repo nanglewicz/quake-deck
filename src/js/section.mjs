@@ -32,6 +32,7 @@ const GRID = 31;
 // Fingers need a wider target than a mouse pointer.
 const PICK_PIXELS = window.matchMedia('(pointer: coarse)').matches ? 18 : 8;
 const FIRST_STRETCH_KM = 50;
+const FOCUS_REACH_KM = 100; // an earthquake farther than this from every mapped fault is not tied to one
 const MIN_STRETCH_KM = 2;
 /** How far to each side of the fault ground can be loaded. */
 const MAX_HALF_KM = 600;
@@ -327,20 +328,23 @@ export function createSection({ map, elements, setStatus, unit, card }) {
     const { feature, half } = selected;
     const shape = faultShape(feature.properties);
     const portion = stretch();
+    // The block is centred on the earthquake when the view was opened on one, otherwise on the middle of the stretch.
+    const centre = selected.focus ?? portion.center;
+    const gap = selected.focus ? makeSection(centre, portion.center).length : 0;
     const frame = faultFrame(portion);
     const heading = frame.heading(shape.direction);
-    const autoBox = Math.ceil(Math.max(portion.length / 2, autoHalfWidth(shape)) * 1.2);
+    const autoBox = Math.ceil(Math.max(portion.length / 2 + gap, autoHalfWidth(shape)) * 1.2);
     // The base of the crust here, from CRUST1.0; 30 km until it arrives or if it is missing.
     const crustData = crustIfLoaded();
     if (!crustData && !crustAsked) {
       crustAsked = true;
       loadCrust().then(() => mode === '3d' && selected && refresh({})).catch(() => {});
     }
-    const crustBase = crustDepthAt(crustData, portion.center.lat, portion.center.lon);
+    const crustBase = crustDepthAt(crustData, centre.lat, centre.lon);
     const steps = mode === '3d' ? blockSteps(autoBox, crustBase) : [{ name: STEP_NAMES[0], half: autoBox, depth: crustBase }];
     const level = Math.min(blockLevel, steps.length - 1);
     const box = steps[level].half;
-    const origin = makeSection(portion.center, { lat: portion.center.lat, lon: portion.center.lon + 1 });
+    const origin = makeSection(centre, { lat: centre.lat, lon: centre.lon + 1 });
     const cut = crossLine(portion.center, heading, half);
     const section = makeSection(...cut);
     const others = faultCrossings(section, data.features)
@@ -350,11 +354,11 @@ export function createSection({ map, elements, setStatus, unit, card }) {
     // How far each fault in the block is from the chosen one. The two nearest are shown to begin with.
     const away = new Map();
     for (const { feature: other } of blockFaults) {
-      if (!away.has(other)) away.set(other, nearestFault(portion.center, [other], 5000)?.distance ?? Infinity);
+      if (!away.has(other)) away.set(other, nearestFault(centre, [other], 5000)?.distance ?? Infinity);
     }
     const auto = new Set([...away].sort((a, b) => a[1] - b[1]).slice(0, 2).map(([other]) => other));
     return {
-      feature, shape, portion, frame, heading, half, cut, others, steps, level, away, auto, blockFaults, crustBase,
+      feature, shape, portion, frame, heading, half, cut, center: centre, others, steps, level, away, auto, blockFaults, crustBase,
       lean: sectionDip(shape, frame.strike, heading),
       split: plateSplit(cut, half, data.plates, 321),
       box, origin,
@@ -702,6 +706,7 @@ export function createSection({ map, elements, setStatus, unit, card }) {
     }
     wantDetails(quakesIn);
     return {
+      focusId: selected?.quake?.id ?? null,
       slip, cuts: Object.fromEntries(candidates.map((c) => [c.id, { surface: c.surface, vector: c.vector }])),
       slabSolid: slabOn ? solid : null, slabName: sinking?.name ?? null, slabTopAt: slabOn ? solid.depthAt : null,
       rock, motion, zone, boundary, arrows, level, levels: view.steps.length, stepName: view.steps[level].name,
@@ -887,13 +892,15 @@ export function createSection({ map, elements, setStatus, unit, card }) {
     title.textContent = `${feature.properties.name || 'Unnamed fault'} · ${+portion.length.toFixed(1)} of ${+portion.total.toFixed(1)} km mapped`;
     const block3d = mode === '3d';
     const plates = block3d ? null : plateModel();
+    const focusQuake = selected.quake;
+    const centred = focusQuake ? `Centred on the newest earthquake in view, magnitude ${+focusQuake.mag.toFixed(1)}${focusQuake.place ? `, ${focusQuake.place}` : ""}. ` : "";
     if (simple()) {
       title.textContent = feature.properties.name || 'Unnamed fault';
-      note.textContent = [summaryText(seen.shown, shape.drawable ? seen.onPlane : null), view.plate && slabToggle.checked ? `The slate-blue slab is the ${view.plate.name ?? 'plate'} sinking beneath here.` : '', block3d ? `Showing about ${distanceText(view.box * 2, unit())} across.` : ''].filter(Boolean).join(' ');
+      note.textContent = centred + [summaryText(seen.shown, shape.drawable ? seen.onPlane : null), view.plate && slabToggle.checked ? `The slate-blue slab is the ${view.plate.name ?? 'plate'} sinking beneath here.` : '', block3d ? `Showing about ${distanceText(view.box * 2, unit())} across.` : ''].filter(Boolean).join(' ');
       note.title = note.textContent;
       return;
     }
-    note.textContent = [
+    note.textContent = centred + [
       `${seen.shown} earthquake${seen.shown === 1 ? '' : 's'} in ${block3d ? 'the block' : 'view'}`,
       shape.drawable && seen.shown ? `${seen.onPlane} within ${NEAR_KM} km of the modeled fault plane` : null,
       block3d
@@ -1111,6 +1118,14 @@ export function createSection({ map, elements, setStatus, unit, card }) {
     return new Map([...found].sort((a, b) => a[1] - b[1]));
   }
 
+  /** A button that centres the view on a fault from the list. */
+  function centreButton(feature) {
+    const go = el('button', 'fault-centre', 'Centre the view on this fault');
+    go.type = 'button';
+    go.addEventListener('click', () => recenterOn(feature));
+    return go;
+  }
+
   /** The faults the side panel lists: in 3D the nearest few, and any that are drawn. */
   const listed = (others) => (mode === '3d' ? [...others].filter(([feature], i) => i < 25 || faultOn(feature)) : [...others]);
 
@@ -1137,7 +1152,7 @@ export function createSection({ map, elements, setStatus, unit, card }) {
       const summary = el('summary');
       const where = chosen ? (p.plateBoundary ? 'The plate boundary you chose' : 'The fault you chose') : `${distanceText(away, unit())} away`;
       summary.append(el('span', 'fault-name', name), el('span', 'fault-where', [where, plainMovement(p.slip_type)].filter(Boolean).join(' · ')));
-      box.append(summary, ...facts.map((fact) => el('p', 'fact', fact)));
+      box.append(summary, ...(chosen ? [] : [centreButton(feature)]), ...facts.map((fact) => el('p', 'fact', fact)));
       // Opening a fault closes the rest and points it out in the picture.
       summary.addEventListener('click', () => {
         if (box.open) {
@@ -1180,6 +1195,7 @@ export function createSection({ map, elements, setStatus, unit, card }) {
       const box = el('details', 'fault-card');
       box.open = open;
       box.append(el('summary', null, heading));
+      if (feature !== view.feature) box.append(centreButton(feature));
       for (const meaning of movementMeanings(p.slip_type)) {
         const line = el('p', 'meaning');
         line.append(el('strong', null, `${meaning.term}: `), meaning.long);
@@ -1232,9 +1248,9 @@ export function createSection({ map, elements, setStatus, unit, card }) {
 
   let mapBefore = null; // where the map was before the Underground View zoomed it, so closing can put it back
   /** Zooms the map so the selected stretch fills it from edge to edge. */
-  function frameStretch(portion) {
+  function frameStretch(portion, extra = selected?.focus) {
     mapBefore ??= { center: leaflet.getCenter(), zoom: leaflet.getZoom() };
-    const bounds = L.latLngBounds(portion.points.map((p) => latLng(p, portion.center.lon)));
+    const bounds = L.latLngBounds([...portion.points, ...(extra ? [extra] : [])].map((p) => latLng(p, portion.center.lon)));
     // Allow in-between zoom levels, or the fit would round down and leave it small.
     const snap = leaflet.options.zoomSnap;
     leaflet.options.zoomSnap = 0;
@@ -1272,11 +1288,11 @@ export function createSection({ map, elements, setStatus, unit, card }) {
         view.home = previous?.home;
       }
     }
-    const key = JSON.stringify([mode, view.samples[0], view.samples.at(-1), view.samples.length, view.half, view.portion.center]);
+    const key = JSON.stringify([mode, view.samples[0], view.samples.at(-1), view.samples.length, view.half, view.center]);
     const known = elevations.get(key);
     // Until new terrain arrives, keep showing the old, if it is for the same line.
     if (known) ground = known;
-    else if (fresh || !previous || previous.box !== view.box || JSON.stringify(previous.portion.center) !== JSON.stringify(view.portion.center)) ground = undefined;
+    else if (fresh || !previous || previous.box !== view.box || JSON.stringify(previous.center) !== JSON.stringify(view.center)) ground = undefined;
     if (fresh) seen = null;
     panel.hidden = !visible;
     map.resize();
@@ -1447,10 +1463,12 @@ export function createSection({ map, elements, setStatus, unit, card }) {
   }
 
   /** Opens the Underground View on a fault, at the part of it that was clicked. */
-  function choose(hit, { boundary = false } = {}) {
+  function choose(hit, { boundary = false, quake = null } = {}) {
     leaflet.closePopup();
     const portion = faultPortion(hit, FIRST_STRETCH_KM);
     selected = { feature: hit.feature, start: portion.start, end: portion.end };
+    // Opened on an earthquake: the picture is centred on it, and the fault is the one nearest to it.
+    if (quake) Object.assign(selected, { focus: { lat: quake.lat, lon: quake.lon }, quake });
     focused = null;
     forced.on.clear();
     forced.off.clear();
@@ -1512,12 +1530,66 @@ export function createSection({ map, elements, setStatus, unit, card }) {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && picking) setPicking(false);
   });
+  /** The newest earthquake with a depth inside the map's view, or null. */
+  function latestInView() {
+    const bounds = leaflet.getBounds();
+    const inside = (q) => [0, -360, 360].some((k) => bounds.contains([q.lat, q.lon + k]));
+    return quakes.filter((q) => q.depth !== null && inside(q)).reduce((best, q) => (!best || q.time > best.time ? q : best), null);
+  }
+
+  /** The fault with the most of its length inside the map's view, as a pick at the middle of that length, or null. */
+  function dominantInView(features) {
+    const bounds = leaflet.getBounds();
+    let best = null;
+    for (const feature of features) {
+      const coords = feature.geometry.coordinates;
+      const inside = [];
+      let km = 0;
+      for (let i = 0; i < coords.length; i++) {
+        const [lon, lat] = coords[i];
+        if (![0, -360, 360].some((k) => bounds.contains([lat, lon + k]))) continue;
+        inside.push(i);
+        if (i && inside.at(-2) === i - 1) {
+          const [lon0, lat0] = coords[i - 1];
+          km += Math.hypot((lon - lon0 + 540) % 360 - 180, lat - lat0) * 111;
+        }
+      }
+      if (inside.length && (!best || km > best.km)) best = { feature, km, inside };
+    }
+    if (!best) return null;
+    const index = best.inside[best.inside.length >> 1];
+    const segment = Math.min(index, best.feature.geometry.coordinates.length - 2);
+    const [lon, lat] = best.feature.geometry.coordinates[index];
+    return { feature: best.feature, segment, distance: 0, point: { lat, lon } };
+  }
+
+  /** Opens the Underground View at once: on the newest earthquake in view, else on the fault that dominates the view. */
+  async function openHere() {
+    try {
+      const [faults, plates, motion] = await Promise.all([map.faultData(), map.plateData(), map.motionData()]);
+      data = { features: faults.features, plates: plates.features, motion };
+    } catch (err) {
+      return setStatus(err.message, true);
+    }
+    const quake = latestInView();
+    const near = quake ? nearestFault({ lat: quake.lat, lon: quake.lon }, data.features, FOCUS_REACH_KM) : null;
+    const hit = near ?? dominantInView(data.features);
+    if (!hit) return setStatus('No mapped fault in view. Move or zoom the map to a fault.', true);
+    choose(hit, { quake: near ? quake : null });
+  }
+
+  /** Centres the Underground View on another fault, at the part of it nearest to what is shown now. */
+  function recenterOn(feature) {
+    const hit = view && nearestFault(view.center, [feature], 5000);
+    if (hit) choose(hit);
+  }
+
   pickButton.addEventListener('click', () => {
-    // While the view is open or waiting for a pick, the button turns it off.
+    // While the view is open, the button turns it off.
     if (picking || selected) return close();
-    // Picking needs the faults on screen.
+    // The faults are needed on the map, and the view opens at once, with no fault to pick first.
     if (!faultsToggle.checked) faultsToggle.click();
-    setPicking(true);
+    openHere();
   });
   // Without fault lines there is nothing to pick, so dots become clickable again.
   faultsToggle.addEventListener('change', () => !faultsToggle.checked && picking && setPicking(false));
